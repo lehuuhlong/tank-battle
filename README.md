@@ -158,6 +158,24 @@ python server\app.py --host 0.0.0.0 --port 8080
 4. Xem trận trực tiếp; **Nhật ký agent** cho thấy mọi lần agent gọi API. Hết trận có bảng kết quả: số xe hạ, bị hạ, vật phẩm,
    số lần trúng nhà địch, **số lần bắn trúng nhà mình**, và **số giây đứng không việc** của từng xe. Chủ phòng bấm **Đấu lại**.
 
+### Đấu nhanh với bot bằng một lệnh
+Không cần Claude, không cần bấm gì trên web. Script tự tạo phòng, chạy runner của skill, bấm Sẵn sàng, in diễn biến và bảng kết quả.
+Nếu server luyện tập đang chạy ở cổng 8080 thì dùng luôn (xem được trên web), không thì tự bật một server riêng.
+```powershell
+python server\quick.py
+```
+| Muốn | Thêm |
+|---|---|
+| Bot Dễ / Vừa | `--bot easy` / `--bot medium` (mặc định `hard`) |
+| Tốc độ thật / nhanh hơn | `--speed 1` (16 phút) / `--speed 8` (mặc định `4`, khoảng 4 phút) |
+| Trận ngắn | `--minutes 3` (giây đồng hồ game) |
+| Chiến thuật khác | `--strategy hunter`, hoặc `--plan plan.json` (dùng `scripted`) |
+| Nhiều trận + tổng kết | `--games 4 --parallel` |
+| Bản đồ cố định | `--map san-1`, `--map gen-42` |
+| Xem trận trên trình duyệt | `--open` (nhập tên bất kỳ để vào) |
+
+Bảng kết quả có số xe hạ / bị hạ, vật phẩm, số lần trúng nhà địch, số lần bắn trúng nhà mình và số giây đứng không việc của từng xe.
+
 ### Kiểm tra nhanh: runner tự chơi, không qua Claude
 Nếu agent thua bot, chạy thử runner trực tiếp để biết lỗi nằm ở skill hay ở cách agent chạy nó. Tạo phòng với bot,
 copy token trong **Cài đặt agent**, rồi trong PowerShell:
