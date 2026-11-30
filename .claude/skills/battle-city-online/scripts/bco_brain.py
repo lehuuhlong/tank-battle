@@ -1,4 +1,7 @@
 """Battle City Online — bộ não: khối chiến thuật (tactics), các chiến thuật (strategies), runner gửi lệnh."""
+import collections
+import dataclasses
+import itertools
 import json
 import re
 import os
@@ -8,6 +11,22 @@ from dataclasses import dataclass, field
 
 from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, direction_between, build_path, dijkstra, event_tank, event_type,
                       find_rejections, overlaps, path_to_steps, trace)
+
+# Tunable numbers (defaults found by benchmarking on the practice server). Override for experiments with
+# the BCO_TUNE env var, e.g. BCO_TUNE='{"danger_w": 6}'.
+TUNE = {
+    "danger_w": 8,          # path cost per enemy firing lane crossing a cell
+    "fire_range": 18,       # max distance for an instant shot at an aligned enemy
+    "fire_min": 2,          # bullets per shot at a tank (head-on bullets cancel each other)
+    "pred_extra": 0.25,     # predict enemies this far (s) past the moment our orders take effect
+    "stage_before_s": 25,   # armor seconds left when attackers move to their eagle firing spots
+    "intercept_r": 14,      # defenders intercept enemies this close (Manhattan) to our eagle
+    "lead_range": 14,       # max distance for lead shots
+}
+try:
+    TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
+except json.JSONDecodeError:
+    pass
 
 STRATEGIES = {}
 
@@ -210,7 +229,7 @@ def penalties_for(game, tank, memory=None):
     blocked a move (order_failed), and fence lanes (unless we are shielded)."""
     s, pen = game.tank_size, {}
     memory = memory if memory is not None else {}
-    danger_w = game.schema.get("danger_penalty", 8)
+    danger_w = game.schema.get("danger_penalty", TUNE["danger_w"])
     if danger_w:
         for a, n in danger_lanes(game).items():
             pen[a] = danger_w * n
@@ -291,7 +310,7 @@ def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_bas
             score = 100 - hit["dist"]
             if best is None or score > best[0]:
                 # ≥2 bullets: head-on bullets cancel each other, the follow-up one decides the duel
-                best = (score, d, hit["bricks"] + 2 + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}")
+                best = (score, d, hit["bricks"] + TUNE["fire_min"] + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}")
         elif (allow_base and hit["kind"] == "enemy_base" and hit["bricks"] <= 2
               and game.in_enemy_half(tank.y) and eagle_vulnerable(game, memory)):
             best = (1000, d, 3, "bắn đại bàng")
@@ -302,18 +321,53 @@ def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_bas
 
 
 # ---------------------------------------------------------------- reflexes (fast, every cycle)
+def predict_game(game, memory, horizon):
+    """Copy of `game` with every moving enemy tank advanced to where it will be in `horizon` seconds
+    (velocity from the runner's tracker), stopping at walls/bricks. Orders only act at the next command
+    round, so planning on current positions aims behind a moving enemy; everything (aiming, hunting
+    spots, danger lanes, dodging) then works on the predicted positions."""
+    vel = memory.get("enemy_vel") or {}
+    s, moved, changed = game.tank_size, [], False
+    for e in game.enemy_tanks:
+        v = vel.get(e.id)
+        if not e.alive or not v or abs(v[0]) + abs(v[1]) < 0.5:
+            moved.append(e)
+            continue
+        if abs(v[0]) >= abs(v[1]):
+            d, n = ("right" if v[0] > 0 else "left"), abs(v[0]) * horizon
+        else:
+            d, n = ("down" if v[1] > 0 else "up"), abs(v[1]) * horizon
+        dx, dy = DELTA[d]
+        x, y = e.x, e.y
+        for _ in range(min(3, int(round(n)))):
+            ec = game.grid.enter_cost(x + dx, y + dy, s)
+            if ec is None or ec[1] or overlaps(x + dx, y + dy, *game.my_base, s) or overlaps(x + dx, y + dy, *game.enemy_base, s):
+                break
+            x, y = x + dx, y + dy
+        if (x, y) != (e.x, e.y):
+            changed = True
+            moved.append(dataclasses.replace(e, x=x, y=y))
+        else:
+            moved.append(e)
+    return dataclasses.replace(game, enemy_tanks=moved) if changed else game
+
+
 def can_fire(game, tank, memory):
     return game.now - memory.get("fire_at", {}).get(tank.id, -1e9) >= memory.get("fire_gap", 0.6)
 
 
-def lead_fire(game, tank, memory, max_range=14):
+def lead_fire(game, tank, memory, max_range=None):
     """Bắn đón: an enemy moving across one of our lanes will be in it when the bullet arrives.
 
     Uses enemy velocity estimated by the runner (memory["enemy_vel"], cells/s). Bullet speed and
     command latency come from state-schema.json (bullet_cells_per_s, reaction_latency_s)."""
     vel = memory.get("enemy_vel") or {}
+    max_range = max_range or TUNE["lead_range"]
     bs = float(game.schema.get("bullet_cells_per_s", 8.0))
     lat = float(game.schema.get("reaction_latency_s", 0.6))
+    shift = memory.get("pred_shift")   # positions already advanced by predict_game
+    if shift is not None:
+        lat = memory.get("effect_in", 0.3) - shift
     s = game.tank_size
     for e in game.alive_tanks(False):
         v = vel.get(e.id)
@@ -328,7 +382,7 @@ def lead_fire(game, tank, memory, max_range=14):
             along = (e.x - tank.x) * dx + (e.y - tank.y) * dy
             if along < s or along > max_range:
                 continue
-            t_hit = lat + (along - s + 1) / bs
+            t_hit = max(0.0, lat + (along - s + 1) / bs)
             px, py = round(e.x + v[0] * t_hit), round(e.y + v[1] * t_hit)
             if (dy and abs(px - tank.x) >= s) or (dx and abs(py - tank.y) >= s):
                 continue
@@ -452,15 +506,29 @@ def spot_side(spot, d, eagle):
 
 
 def firing_spots(game, tank, target_anchor, target_kind, memory, max_bricks=1, need_enemy_half=False,
-                 min_dist=1, exclude=(), max_candidates=400, prefer=None, assume_star3=False, only_axis=None):
-    """Anchors from which `tank` could hit `target_kind` at `target_anchor`, sorted by travel cost."""
+                 min_dist=1, exclude=(), max_candidates=40, prefer=None, assume_star3=False, only_axis=None):
+    """Anchors from which `tank` could hit `target_kind` at `target_anchor`, sorted by travel cost.
+    Only cells in line with the target are examined (cheapest first); results are memoised per cycle."""
     s = game.tank_size
     dist, prev = paths_from(game, tank, memory)
     tx, ty = target_anchor
+    key = (tank.id, tank.pos, tank.stars, tuple(target_anchor), target_kind, max_bricks, need_enemy_half, min_dist,
+           tuple(map(tuple, exclude)), max_candidates, prefer, assume_star3, only_axis)
+    memo = memory.get("_fs") if memory is not None else None
+    if memo is not None and memo.get("game") is game and key in memo:
+        return memo[key], prev
+    if memory is not None and (memo is None or memo.get("game") is not game):
+        memo = memory["_fs"] = {"game": game}
+    cand = set()
+    if only_axis != "row":
+        cand |= {(x, y) for x in range(tx - s + 1, tx + s) for y in range(game.grid.H)}
+    if only_axis != "col":
+        cand |= {(x, y) for y in range(ty - s + 1, ty + s) for x in range(game.grid.W)}
+    ents = entities_for(game, tank)          # same for every candidate (the shooter itself is excluded)
+    pierce = star3(tank) or assume_star3
     out = []
-    for (x, y), cost in dist.items():
-        if not (abs(x - tx) < s or abs(y - ty) < s):
-            continue
+    for (x, y) in sorted((a for a in cand if a in dist), key=lambda a: dist[a]):
+        cost = dist[(x, y)]
         if need_enemy_half and not game.in_enemy_half(y):
             continue
         if any(overlaps(x, y, ex, ey, s + 2) for ex, ey in exclude):
@@ -469,13 +537,10 @@ def firing_spots(game, tank, target_anchor, target_kind, memory, max_bricks=1, n
             d = "up" if ty < y else "down"
         else:
             d = "left" if tx < x else "right"
-        # trace from the candidate, pretending the shooter stands there
-        if only_axis == "col" and not abs(x - tx) < s or only_axis == "row" and not abs(y - ty) < s:
-            continue
         if prefer and prefer != spot_side((x, y), d, (tx, ty)) and not (prefer == "side" and d in ("left", "right")):
             continue
-        ghost = type(tank)(id=tank.id, x=x, y=y, stars=tank.stars)
-        hit = trace(game.grid, (x, y), d, s, entities_for(game, ghost), star3(tank) or assume_star3)
+        # trace from the candidate, pretending the shooter stands there
+        hit = trace(game.grid, (x, y), d, s, ents, pierce)
         if hit["kind"] != target_kind or hit["anchor"] != tuple(target_anchor):
             continue
         if hit["bricks"] > max_bricks or hit["dist"] < min_dist:
@@ -486,6 +551,8 @@ def firing_spots(game, tank, target_anchor, target_kind, memory, max_bricks=1, n
         if len(out) >= max_candidates:
             break
     out.sort()
+    if memo is not None:
+        memo[key] = out
     return out, prev
 
 
@@ -512,12 +579,16 @@ def go_to(game, tank, goal, prev, job, max_steps=5, then=None):
 
 
 # ---------------------------------------------------------------- roles
-def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None):
+def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None, forced=None):
     """Move to a firing spot in the enemy half and shoot the eagle when it counts.
 
     coordinate=True: team-wide 5s rotation (siege) — only fire if no teammate fired recently.
+    forced=((cost, spot, dir, bricks), prev) from plan_team.
     """
     taken = taken if taken is not None else []
+    if forced:
+        (cost, spot, d, bricks), prev = forced
+        return _attack_at(game, tank, memory, coordinate, taken, spot, d, bricks, prev)
     spots, prev = firing_spots(game, tank, game.enemy_base, "enemy_base", memory,
                                max_bricks=2, need_enemy_half=True, exclude=taken, prefer=prefer)
     if not spots and prefer:
@@ -526,6 +597,10 @@ def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None):
     if not spots:
         return None
     cost, spot, d, bricks = sticky(memory, ("eagle_spot", tank.id), spots)
+    return _attack_at(game, tank, memory, coordinate, taken, spot, d, bricks, prev)
+
+
+def _attack_at(game, tank, memory, coordinate, taken, spot, d, bricks, prev):
     taken.append(spot)
     if tank.pos == spot:
         ready = eagle_vulnerable(game, memory)
@@ -541,10 +616,16 @@ def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None):
     return go_to(game, tank, spot, prev, f"eagle_go:{spot}", then={"do": "turn", "direction": d})
 
 
-def stage(game, tank, memory, taken=None, prefer=None):
+def stage(game, tank, memory, taken=None, prefer=None, forced=None):
     """During armor: take a firing spot at the enemy eagle but do not shoot it.
     Spots are computed as if the armor steel were brick (it turns back to brick when armor ends)."""
     taken = taken if taken is not None else []
+    if forced:
+        (_, spot, d, _), prev = forced
+        taken.append(spot)
+        if tank.pos == spot:
+            return Decision(job=f"stage_aim:{spot}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}])
+        return go_to(game, tank, spot, prev, f"stage_go:{spot}", then={"do": "turn", "direction": d})
     spots, prev = firing_spots(game, tank, game.enemy_base, "enemy_base", memory, max_bricks=3,
                                need_enemy_half=True, exclude=taken, prefer=prefer, assume_star3=True)
     if not spots and prefer:
@@ -754,6 +835,81 @@ def decide_all(strategy, game, memory):
     return decisions
 
 
+def assign_min_cost(agents, tasks, cost, cap=1, unassigned=1000.0):
+    """Exact minimum-total-cost assignment for a small team (≤ 4 agents): try every combination.
+    cost(agent, task) -> number, or None if impossible. Each task takes at most `cap` agents.
+    Returns {agent: task or None}."""
+    table = {(i, j): cost(a, t) for i, a in enumerate(agents) for j, t in enumerate(tasks)}
+    best = (float("inf"), None)
+    for combo in itertools.product(list(range(len(tasks))) + [None], repeat=len(agents)):
+        used = collections.Counter(c for c in combo if c is not None)
+        if any(v > cap for v in used.values()):
+            continue
+        total = 0.0
+        for i, c in enumerate(combo):
+            v = unassigned if c is None else table[(i, c)]
+            if v is None:
+                total = float("inf")
+                break
+            total += v
+        if total < best[0]:
+            best = (total, combo)
+    if best[1] is None:
+        return {a: None for a in agents}
+    return {a: (tasks[c] if c is not None else None) for a, c in zip(agents, best[1])}
+
+
+def plan_team(game, memory, roles, ctx, hunt_cap=None):
+    """Team-level choices before each tank runs its role (instead of first-come-first-served):
+    - hunters split the enemies so the TOTAL path cost to firing spots is minimal;
+    - siege/stage tanks get distinct eagle firing spots (≥4 cells apart) with minimal total cost
+      (keeping last cycle's spot unless another is clearly better)."""
+    s = game.tank_size
+    tanks = {t.id: t for t in game.alive_tanks(True)}
+    base = {tid: (r or "").removesuffix("+collect").split(":")[0] for tid, r in roles.items()}
+    hunters = [tid for tid, b in base.items() if b == "hunt" and tid in tanks]
+    enemies = [e for e in game.alive_tanks(False) if not e.shield] or game.alive_tanks(False)
+    if hunters and enemies:
+        def hcost(tid, e):
+            spots, _ = firing_spots(game, tanks[tid], e.pos, "enemy", memory, max_bricks=1, min_dist=2,
+                                    only_axis={"row": "col", "col": "row"}.get(fence_post(memory, e)))
+            return spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0) if spots else None
+        cap = max(hunt_cap or 1, -(-len(hunters) // len(enemies)))
+        ctx["hunt_target"] = {tid: e for tid, e in assign_min_cost(hunters, enemies, hcost, cap).items() if e}
+    attackers = [tid for tid, b in base.items() if tid in tanks and (b.startswith("siege") or b in ("rush", "stage"))]
+    if len(attackers) >= 2:
+        cands = {}
+        for tid in attackers:
+            t, b = tanks[tid], base[tid]
+            prefer = {"siege_left": "left", "siege_right": "right", "siege_side": "side", "siege_front": "front"}.get(b)
+            staged = b == "stage" or (game.armor_active and not star3(t))
+            kw = dict(max_bricks=3, assume_star3=True) if staged else dict(max_bricks=2)
+            spots, prev = firing_spots(game, t, game.enemy_base, "enemy_base", memory, need_enemy_half=True, prefer=prefer, **kw)
+            if not spots and prefer:
+                spots, prev = firing_spots(game, t, game.enemy_base, "enemy_base", memory, need_enemy_half=True, **kw)
+            # thin the list (one spot per area) and keep the old spot cheap (no flip-flop)
+            picked, old = [], memory.get(("eagle_spot", tid))
+            for c, sp, d, br in spots:
+                if all(abs(sp[0] - q[1][0]) + abs(sp[1] - q[1][1]) >= 3 for q in picked):
+                    picked.append((c - (8 if sp == old else 0), sp, d, br))
+                if len(picked) >= 6:
+                    break
+            cands[tid] = (picked, prev)
+        ids = [tid for tid in attackers if cands[tid][0]]
+        best = (float("inf"), None)
+        for combo in itertools.product(*[range(len(cands[tid][0])) for tid in ids]):
+            chosen = [cands[tid][0][k] for tid, k in zip(ids, combo)]
+            if any(overlaps(a[1][0], a[1][1], b[1][0], b[1][1], s + 2) for a, b in itertools.combinations(chosen, 2)):
+                continue
+            total = sum(c[0] for c in chosen)
+            if total < best[0]:
+                best = (total, chosen)
+        if best[1]:
+            ctx["siege_spot"] = {tid: (c, cands[tid][1]) for tid, c in zip(ids, best[1])}
+            for tid, c in zip(ids, best[1]):
+                memory[("eagle_spot", tid)] = c[1]
+
+
 def defense_posts(game, memory, n=4):
     """Pick n anchors near our eagle with long open firing lanes into our half (cached per game)."""
     key = ("posts", game.my_side, game.grid.W, game.grid.H)
@@ -789,7 +945,8 @@ def defense_posts(game, memory, n=4):
     return posts
 
 
-def defend(game, tank, memory, post_index=0, intercept_radius=14, post=None, claimed=None):
+def defend(game, tank, memory, post_index=0, intercept_radius=None, post=None, claimed=None):
+    intercept_radius = intercept_radius or TUNE["intercept_r"]
     # our eagle was just hit (server also reports the shooter): widen the intercept net for 8s
     if game.now - memory.get("my_base_hit", -1e9) < 8:
         intercept_radius = 24
@@ -958,25 +1115,26 @@ class Strategy:
         tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
         all_ids = sorted((t.id for t in game.my_tanks), key=str)  # role i belongs to tank #i even if others are dead
         roles = self.roles(game, memory)
+        role_of = {t.id: (roles[all_ids.index(t.id) % len(roles)] if roles else "hunt") for t in tanks}
         ctx = new_ctx()
+        plan_team(game, memory, role_of, ctx)
         out = {}
         for tank in tanks:
-            i = all_ids.index(tank.id)
-            role = roles[i % len(roles)] if roles else "hunt"
-            out[tank.id] = self.run_role(role, game, tank, memory, ctx)
+            out[tank.id] = self.run_role(role_of[tank.id], game, tank, memory, ctx)
         return out
 
     def run_role(self, role, game, tank, memory, ctx):
         return run_role(role, game, tank, memory, ctx, free_fire=self.p("free_fire", True),
                         fire_bricks=self.p("fire_bricks", 0), item_max_cost=self.p("item_max_cost", 40),
-                        fire_range=self.p("fire_range", 18))
+                        fire_range=self.p("fire_range", TUNE["fire_range"]))
 
 
 def new_ctx():
     return {"taken": [], "claimed": set(), "defend_idx": 0}
 
 
-def run_role(role, game, tank, memory, ctx, free_fire=True, fire_bricks=0, item_max_cost=40, fire_range=18):
+def run_role(role, game, tank, memory, ctx, free_fire=True, fire_bricks=0, item_max_cost=40, fire_range=None):
+    fire_range = fire_range or TUNE["fire_range"]
     role = (role or "hunt").strip()
     detour = role.endswith("+collect")
     base = role[: -len("+collect")] if detour else role
@@ -998,14 +1156,15 @@ def run_role(role, game, tank, memory, ctx, free_fire=True, fire_bricks=0, item_
     armored = game.armor_active and not star3(tank)
     if name.startswith("siege") or name == "rush":
         prefer = {"siege_left": "left", "siege_right": "right", "siege_side": "side", "siege_front": "front"}.get(name)
+        forced = ctx.get("siege_spot", {}).get(tank.id)
         if armored:
-            dec = stage(game, tank, memory, ctx["taken"], prefer=prefer)
+            dec = stage(game, tank, memory, ctx["taken"], prefer=prefer, forced=forced)
         else:
-            dec = attack_base(game, tank, memory, coordinate=(name != "rush"), taken=ctx["taken"], prefer=prefer)
+            dec = attack_base(game, tank, memory, coordinate=(name != "rush"), taken=ctx["taken"], prefer=prefer, forced=forced)
     elif name == "stage":
-        dec = stage(game, tank, memory, ctx["taken"])
+        dec = stage(game, tank, memory, ctx["taken"], forced=ctx.get("siege_spot", {}).get(tank.id))
     elif name == "hunt":
-        dec = hunt(game, tank, memory)
+        dec = hunt(game, tank, memory, ctx.get("hunt_target", {}).get(tank.id))
     elif name == "breaker":
         dec = break_fence(game, tank, memory, ctx.setdefault("posts", set())) or hunt(game, tank, memory)
     elif name == "defend":
@@ -1050,7 +1209,7 @@ class Adaptive(Strategy):
         if game.armor_active:
             # armor = eagles closed: score with kills (+500) and items (+200, stars), keep one at home;
             # only in the last ~25 game-seconds move attackers to their firing spots
-            late = game.armor_left is not None and game.armor_left <= self.p("stage_before_s", 25)
+            late = game.armor_left is not None and game.armor_left <= self.p("stage_before_s", TUNE["stage_before_s"])
             if late:
                 return "armor_end", (["stage", "stage", "hunt+collect", "defend"] if n >= 4 else ["stage", "defend", "hunt"])[:n]
             # the eagle is armored: a home guard only matters once an enemy has 3 stars (breaks the steel)
@@ -1098,12 +1257,14 @@ class Adaptive(Strategy):
         rest = [r for r in roles if not (r.startswith("guard_") and r != "guard_front")] or ["hunt"]
         for i, t in enumerate(free):
             assign[t.id] = rest[i % len(rest)]
+        for tank in tanks:
+            if phase == "armor" and star3(tank) and assign[tank.id] != "defend":
+                assign[tank.id] = "siege"  # 3 stars break the armor steel: the eagle is open to this tank
         ctx = new_ctx()
+        plan_team(game, memory, assign, ctx)
         out = {}
         for tank in tanks:
             role = assign[tank.id]
-            if phase == "armor" and star3(tank) and role != "defend":
-                role = "siege"  # 3 stars break the armor steel: the eagle is open to this tank
             if role == "collect":
                 shot = reflex(game, tank, memory)
                 dec = shot or collect(game, tank, memory, claimed=ctx["claimed"])
@@ -1204,8 +1365,11 @@ class Scripted(Strategy):
     def decide(self, game, memory):
         self._load()
         ctx, out = new_ctx(), {}
-        for tank in sorted(game.alive_tanks(True), key=lambda t: str(t.id)):
-            out[tank.id] = self.run_role(self.role_for(tank, game, memory), game, tank, memory, ctx)
+        tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
+        role_of = {t.id: self.role_for(t, game, memory) for t in tanks}
+        plan_team(game, memory, role_of, ctx)
+        for tank in tanks:
+            out[tank.id] = self.run_role(role_of[tank.id], game, tank, memory, ctx)
         return out
 
 
@@ -1248,25 +1412,19 @@ class Hunter(Strategy):
     name = "hunter"
     summary = ("Săn xe: mỗi xe nhận một xe địch khác nhau (gần nhất, ưu tiên xe không có khiên), tìm ô thẳng hàng "
                "để bắn. 500 điểm/xe hạ; địch hết mạng toàn bộ là thắng. Hợp khi địch dàn trải.")
-    params_help = {"pair": "true = 2 xe cùng săn 1 mục tiêu (mặc định false)"}
+    params_help = {"pair": "true = cho phép 2 xe cùng săn 1 mục tiêu khi rẻ hơn (mặc định false)"}
 
     def decide(self, game, memory):
         tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
-        enemies = [e for e in game.alive_tanks(False) if not e.shield] or game.alive_tanks(False)
-        out, taken = {}, {}
-        cap = 2 if self.p("pair", False) else 1
+        out, ctx = {}, new_ctx()
+        plan_team(game, memory, {t.id: "hunt" for t in tanks}, ctx, hunt_cap=2 if self.p("pair", False) else 1)
         for tank in tanks:
             shot = reflex(game, tank, memory, max_bricks=self.p("fire_bricks", 0))
             if shot:
                 shot.job = "hunter|" + shot.job
                 out[tank.id] = shot
                 continue
-            pool = [e for e in enemies if taken.get(e.id, 0) < cap] or enemies
-            if not pool:
-                out[tank.id] = hold("hunter|idle")
-                continue
-            target = min(pool, key=lambda e: abs(e.x - tank.x) + abs(e.y - tank.y))
-            taken[target.id] = taken.get(target.id, 0) + 1
+            target = ctx.get("hunt_target", {}).get(tank.id)
             dec = hunt(game, tank, memory, target) or hunt(game, tank, memory)
             if dec:
                 dec.job = "hunter|" + dec.job
@@ -1309,6 +1467,7 @@ class Collector(Strategy):
         tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
         fallback = self.p("fallback", ["siege", "siege", "hunt", "defend"])
         ctx = new_ctx()
+        plan_team(game, memory, {t.id: fallback[i % len(fallback)] for i, t in enumerate(tanks)}, ctx)
         out = {}
         for i, tank in enumerate(tanks):
             shot = reflex(game, tank, memory)
@@ -1434,7 +1593,11 @@ class Commander:
         when inline_stop=False.
         """
         self.observe(game)
-        decisions = decide_all(self.strategy, game, self.memory)
+        # orders act at the next round boundary: plan on where enemies will be then (+ a bit of the round)
+        effect_in = game.next_round_in_s if game.next_round_in_s is not None else 0.5
+        horizon = max(0.1, min(1.0, effect_in + TUNE["pred_extra"]))
+        self.memory["effect_in"], self.memory["pred_shift"] = effect_in, horizon
+        decisions = decide_all(self.strategy, predict_game(game, self.memory, horizon), self.memory)
         steps, stopped, report = [], [], {}
         for tid, dec in decisions.items():
             tank, tm = game.tank(tid), self.tanks.get(tid)

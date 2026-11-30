@@ -196,6 +196,8 @@ def load_map(name, seed=None):
         name = random.choice(list(MAPS) + ["gen"] * 3)
     if name in MAPS:
         return name, MAPS[name].split("\n")
+    if name.startswith("gen-") and name[4:].isdigit():   # "gen-1234" = that exact generated map (repeatable)
+        seed = int(name[4:])
     s = seed if seed is not None else random.randrange(10 ** 6)
     return f"gen-{s}", generate_map(s)
 

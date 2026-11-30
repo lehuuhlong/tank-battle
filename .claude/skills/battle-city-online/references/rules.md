@@ -125,6 +125,17 @@ Sự kiện `order_failed`: lý do **và ô bị chặn** nằm trong chuỗi `r
 | `<vai>+collect` | Có vật phẩm trong tầm (chi phí đường ≤ 15) thì ghé nhặt, xong làm `<vai>`. |
 | `hold` | Đứng yên (vẫn bắn cơ hội). |
 
+## Dự đoán vị trí địch
+Lệnh chỉ có hiệu lực ở mốc nhịp kế tiếp, lúc đó xe địch đã đi thêm 1–1,5 ô. Mỗi nhịp, runner ước lượng vận tốc từng xe địch
+(so vị trí giữa các nhịp) và **dời xe địch tới vị trí dự đoán** tại thời điểm lệnh có hiệu lực cộng thêm `pred_extra` (0,25 s),
+dừng khi gặp tường/gạch. Mọi tính toán (bắn, bắn đón, chọn chỗ săn, làn nguy hiểm, né) dùng vị trí dự đoán này.
+
+## Phân việc cho cả đội
+Trước khi từng xe làm việc của vai, runner chia việc **tối ưu cho cả đội** (thử mọi tổ hợp, đội ≤ 4 xe):
+- các xe vai `hunt` chia nhau xe địch sao cho **tổng quãng đường** tới chỗ bắn nhỏ nhất (không còn 2 xe đuổi 1 xe khi có xe khác rẻ hơn);
+- các xe vây / chiếm chỗ (`siege*`, `rush`, `stage`) nhận các vị trí bắn đại bàng **khác nhau, cách nhau ≥ 4 ô**, tổng quãng đường
+  nhỏ nhất, ưu tiên giữ chỗ cũ (không nhảy qua lại).
+
 ## Phản xạ (mọi vai, mỗi nhịp 0,5s, trước việc của vai)
 Mọi phát bắn vào xe địch đều **bỏ qua làn mà phía sau mục tiêu là đại bàng ta** (bắn trượt thì đạn bay tiếp vào nhà mình), và
 bắn **ít nhất 2 viên** (đạn hai bên gặp nhau thì triệt tiêu, viên sau mới quyết định).
@@ -181,6 +192,20 @@ Bị từ chối 3 lần liền → **lùi 1-2 ô theo hướng ngược ô bị
   cuối trận (≤90s game) dẫn ≥1500 → `[defend×3, hunt]`; cuối trận đang thua → tất cả `siege`.
 - **siege** (`defenders=1`), **rush**, **hunter** (`pair=true` để 2 xe một mục tiêu), **fortress** (`hunters=1`, `fire_bricks=1`),
   **collector** (`item_max_cost`, `fallback`), **balanced** (`roles=`).
+
+## Tham số chỉnh được
+Các con số dưới đây nằm trong `TUNE` ở đầu `scripts/bco_brain.py` (giá trị mặc định đã dò trên server luyện tập). Muốn thử giá trị
+khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `BCO_TUNE='{"danger_w": 6, "fire_min": 3}'`.
+
+| Tham số | Ý nghĩa |
+|---|---|
+| `danger_w` | Chi phí cộng thêm khi đi qua mỗi làn bắn của địch |
+| `fire_range` | Tầm tối đa để bắn ngay xe địch thẳng hàng |
+| `fire_min` | Số viên tối thiểu mỗi lần bắn xe |
+| `pred_extra` | Dự đoán xa thêm bao nhiêu giây sau lúc lệnh có hiệu lực |
+| `stage_before_s` | Còn bao nhiêu giây giáp thì đi chiếm chỗ bắn đại bàng |
+| `intercept_r` | Xe thủ chặn xe địch trong bán kính bao nhiêu ô quanh nhà |
+| `lead_range` | Tầm tối đa của bắn đón |
 
 ## Gợi ý điều chỉnh giữa trận (sửa plan.json hoặc control.json)
 - Địch dồn quân vây nhà ta → `fortress` hoặc `balanced` với `roles=siege,defend,defend,hunt`.
