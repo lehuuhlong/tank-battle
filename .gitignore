@@ -4,3 +4,4 @@ bco-data/
 *.zip
 .env
 server/data/
+.bco.json

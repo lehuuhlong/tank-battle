@@ -115,6 +115,21 @@ Dùng skill battle-city-online. PHÒNG: ABCD. Chiến thuật adaptive.
 Chơi tới khi trận kết thúc. Không dừng, không hỏi lại giữa trận.
 ```
 
+## Chạy bằng Python, không cần Claude
+Tạo phòng trên web (đấu với bot hoặc người), rồi để skill tự đánh bằng một lệnh:
+```powershell
+python play.py ABCD
+```
+```powershell
+python play.py ABCD --local
+```
+Lệnh đầu cho server thật, lệnh sau cho server luyện tập ở `localhost:8080`. Khi thấy **"Đã kết nối"** thì bấm **Sẵn sàng** trên web.
+Script in diễn biến mỗi 2 giây và kết quả khi hết trận; `Ctrl+C` để dừng.
+- Không ghi mã phòng thì tự tìm trận đang `playing`.
+- Đổi chiến thuật: `--strategy hunter` (hoặc `siege`, `rush`, `fortress`, `collector`, `balanced`), hoặc `--plan plan.json`.
+- Token lấy từ biến môi trường `BCO_TOKEN`; chưa có thì script hỏi một lần và lưu vào `.bco.json` (đã nằm trong `.gitignore`).
+- Log trận nằm ở `bco-data/<MÃ PHÒNG>/`.
+
 ## Chiến thuật
 | Tên | Ý chính |
 |---|---|
