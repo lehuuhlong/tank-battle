@@ -590,7 +590,7 @@ def suggestions(code, recs, state):
         if rushers and not (r["armor"] is False and (r["base_hp"][1] or 9) <= 2):
             out.append(("losing", f"mất {died['me']} xe, hạ {died['enemy']} trong {len(recs)} nhịp → bớt lao lên: "
                                   f"bco.py role {code} {rushers[0]}=hunt+collect"))
-        else:
+        elif TUNE["block_bullets"] < 2:
             out.append(("losing", f"mất {died['me']} xe, hạ {died['enemy']} → bắn chặn cả khi né không kịp: bco.py tune {code} block_bullets=2"))
     # 3) score race (scripted plans have no automatic race phases; adaptive does it itself)
     lim, (me, en) = state.get("score_limit"), r["score"]

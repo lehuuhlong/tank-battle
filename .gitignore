@@ -5,3 +5,4 @@ bco-data/
 .env
 server/data/
 .bco.json
+.DS_Store
