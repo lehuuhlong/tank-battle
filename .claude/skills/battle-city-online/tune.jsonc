@@ -1,0 +1,70 @@
+// Bật / tắt các tính năng của runner. Sửa giá trị rồi chạy runner: nó đọc file này khi khởi động (0 = tắt).
+// Đổi giữa trận, không cần chạy lại runner: python3 scripts/bco.py tune CODE watch=2 hit_run=0
+// Xem bảng hiện tại: python3 scripts/bco.py tune. Biến môi trường BCO_TUNE (JSON) ghi đè file này.
+// "thử" = kết quả với bot Khó của server luyện tập (hạ / bị hạ, 16 trận); đối thủ thật có thể khác.
+// Các số tinh chỉnh khác (danger_w, fire_range, ...) nằm trong TUNE ở đầu scripts/bco_brain.py, mô tả ở references/rules.md.
+// Ghi chú của mỗi công tắc là các dòng // ngay trên nó (bco.py tune in lại các dòng này).
+{
+  // Hit-and-run: bắn xe địch xong dạt ngang 1-2 ô ra khỏi làn của nó ngay trong cùng lệnh; xe săn ló ra bắn rồi lùi.
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: rush/hunt 2,01 vs 1,55 · adaptive 2,10 vs 1,87 · hunter 2,31 vs 1,74
+  "hit_run": 1,
+
+  // Bắn chặn đạn: bắn ngược theo làn viên đạn đang bay tới (2 viên gặp nhau thì triệt tiêu).
+  // giá trị: 1 = khi bị kẹt không né được, 2 = cả khi né không kịp, 0 = tắt
+  // thử: 1: rush/hunt 1,88 vs 1,63 · 2: adaptive 1,98 vs 1,79 nhưng rush/hunt 1,58-1,68 vs 1,91-1,94
+  "block_bullets": 1,
+
+  // Canh lối ra: xe địch nấp kín không làn nào tới được → đứng chỗ nhìn dọc lối nó sẽ bước ra, ngắm chờ;
+  // nó đứng sát lối ra thì bắn dọc lối ra mỗi lần nạp đạn (chống ló ra bắn rồi lùi).
+  // giá trị: 1 = chỉ xe địch đứng yên ≥3 s, 2 = mọi xe địch đang nấp, 0 = tắt
+  // thử: 1: ngang (1,62 vs 1,59 · 1,88 vs 1,91) · 2: kém hơn (1,57-1,70 vs 1,82)
+  "watch": 1,
+
+  // Bắn mở làn: xe săn được chọn chỗ bắn sau tối đa N lớp gạch khi địch đứng yên nấp hoặc không còn làn sẵn;
+  // không bắn qua tường nhà ta.
+  // giá trị: số lớp gạch tối đa, 1 = tắt
+  // thử: ngang (1,82 vs 1,82 · 1,77 vs 1,59 · adaptive 1,78 vs 1,91)
+  "open_lane": 3,
+
+  // Kẹp chéo: xe thứ hai cùng săn một xe địch nhưng bắn từ hướng khác (địch chỉ quay nòng được một hướng).
+  // giá trị: 1 = xe địch đang bế tắc đấu súng, 2 = cả xe địch chỉ đứng yên, 0 = tắt
+  // thử: 1: ngang (1,83 vs 1,87) · 2: kém hơn (1,52 vs 1,92)
+  "crossfire": 1,
+
+  // Phá bế tắc: bắn một xe địch ở xa (≥8 ô) bấy nhiêu lần trong 8 s mà nó vẫn sống → thôi đấu thẳng mặt, vòng sang hướng khác.
+  // giá trị: số phát, 0 = tắt
+  // thử: ngang (1,68 vs 1,64)
+  "duel_shots": 6,
+
+  // Đua điểm (adaptive): một bên còn thiếu ≤ N điểm tới mốc → ta sắp thắng: 2 săn + 2 thủ; địch sắp thắng: dồn phá nhà.
+  // giá trị: số điểm, 0 = tắt
+  // thử: adaptive 2,01 vs 1,83
+  "race_close": 3000,
+
+  // Xe đang chạy mà việc cùng loại (chỉ đổi mục tiêu/chỗ) thì chờ ít nhất N giây mới gửi kế hoạch mới
+  // (chống đứng yên vì bị dừng liên tục).
+  // giá trị: giây, 0 = tắt
+  // thử: 2,05-2,08 vs 1,71
+  "replan_s": 2.0,
+
+  // Còn ở nửa sân ta thì chỉ đổi chỗ bắn đại bàng khi chỗ mới rẻ hơn ít nhất tỉ lệ này (chống chạy qua chạy lại).
+  // giá trị: tỉ lệ, 0 = tắt
+  // thử: ngang (1,64 vs 1,63)
+  "spot_keep_frac": 0.25,
+
+  // adaptive: xe ở nhà dùng vai ambush (phục kích đường địch hay đi) thay cho defend.
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: kém hơn với bot Khó (1,58 vs 1,79); hợp khi đối thủ hay lao vào nhà ta
+  "ambush_home": 1,
+
+  // Xe săn ra đón sẵn ở điểm hồi sinh của xe địch sắp sống lại.
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: 1,79 vs 1,73 (cùng shield_fire)
+  "ghost_hunt": 1,
+
+  // Bắn canh đúng lúc khiên hồi sinh của địch hết.
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: 1,79 vs 1,73 (cùng ghost_hunt)
+  "shield_fire": 1
+}

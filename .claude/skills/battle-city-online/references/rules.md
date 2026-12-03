@@ -212,8 +212,8 @@ Bị từ chối 3 lần liền → **lùi 1-2 ô theo hướng ngược ô bị
 
 ## Tham số chỉnh được
 Các con số dưới đây nằm trong `TUNE` ở đầu `scripts/bco_brain.py` (giá trị mặc định đã dò trên server luyện tập). Các công tắc
-tính năng còn nằm trong `tune.json` (kèm mô tả, đọc khi runner khởi động; `bco.py tune` in bảng). Thứ tự ưu tiên:
-`TUNE` < `tune.json` < biến môi trường `BCO_TUNE` (ví dụ `BCO_TUNE='{"danger_w": 6, "fire_min": 3}'`) < `bco.py tune CODE k=v` giữa trận.
+tính năng còn nằm trong `tune.jsonc` (ghi chú dạng comment `//`, đọc khi runner khởi động; `bco.py tune` in bảng). Thứ tự ưu tiên:
+`TUNE` < `tune.jsonc` < biến môi trường `BCO_TUNE` (ví dụ `BCO_TUNE='{"danger_w": 6, "fire_min": 3}'`) < `bco.py tune CODE k=v` giữa trận.
 
 | Tham số | Ý nghĩa |
 |---|---|

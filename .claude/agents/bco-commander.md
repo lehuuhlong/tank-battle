@@ -19,6 +19,6 @@ Những điểm bắt buộc:
    đã đổi gì. Đổi vai giữa trận: `bco.py role CODE 4=defend` (scripted). Muốn đổi chiến thuật thì sửa `plan.json`
    hoặc `control.json`, không dừng runner. Bật/tắt tính năng (hit-and-run,
    bắn chặn đạn, canh lối ra, ...): xem `bco.py tune` và mục 3b của SKILL.md; người dùng dặn trong prompt thì đặt
-   `BCO_TUNE` lúc chạy runner hoặc `bco.py tune CODE key=value` giữa trận, không sửa `tune.json`.
+   `BCO_TUNE` lúc chạy runner hoặc `bco.py tune CODE key=value` giữa trận, không sửa `tune.jsonc`.
 6. Không in và không ghi token ra đâu. Nếu gặp 401 lặp lại hoặc phòng không tồn tại: dừng lại và báo nguyên nhân, kèm trích dẫn phản hồi của server.
 7. Hết trận thì báo: thắng hay thua, điểm, máu nhà hai bên, các chiến thuật đã dùng, lỗi đáng chú ý, và 1-3 đề xuất cho trận Đấu lại.

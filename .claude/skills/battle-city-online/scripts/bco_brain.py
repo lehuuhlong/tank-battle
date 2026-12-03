@@ -13,7 +13,7 @@ from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, Tank, direction_betw
                       event_type, find_rejections, overlaps, path_to_steps, trace)
 
 # Tunable numbers (defaults found by benchmarking on the practice server). The feature switches are also
-# listed, with descriptions, in ../tune.json (read at start); the BCO_TUNE env var overrides both, e.g.
+# listed, with notes as comments, in ../tune.jsonc (read at start); the BCO_TUNE env var overrides both, e.g.
 # BCO_TUNE='{"danger_w": 6}'; mid-match: `bco.py tune CODE key=value` (control.json "tune").
 TUNE = {
     "danger_w": 8,          # path cost per enemy firing lane crossing a cell
@@ -49,11 +49,43 @@ TUNE = {
     "hit_run": 1,           # after a shot at a tank, sidestep 1-2 cells out of its lane in the same plan
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)
 }
-TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.json")
+TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.jsonc")
+
+
+def strip_line_comment(line):
+    """`line` without a trailing // comment (a // inside a JSON string is kept)."""
+    in_str = esc = False
+    for i, ch in enumerate(line):
+        if esc:
+            esc = False
+        elif ch == "\\":
+            esc = in_str
+        elif ch == '"':
+            in_str = not in_str
+        elif not in_str and line.startswith("//", i):
+            return line[:i]
+    return line
+
+
+def read_jsonc(path):
+    """(values, notes) from a JSON-with-// comments file. notes[key] = the comment lines right above "key"."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    notes, pending = {}, []
+    for line in lines:
+        t = line.strip()
+        if t.startswith("//"):
+            pending.append(t[2:].strip())
+            continue
+        m = re.match(r'"([^"]+)"\s*:', t)
+        if m and pending:
+            notes[m.group(1)] = pending
+        pending = []
+    return json.loads("\n".join(strip_line_comment(l) for l in lines)), notes
 
 
 def tune_values(obj):
-    """{name: value} from a tune.json-style dict: plain values or {"value": …, …}; keys starting with _ skipped."""
+    """{name: value} from a tune dict: plain values or {"value": …, …}; keys starting with _ skipped."""
     out = {}
     for k, v in (obj or {}).items():
         if k.startswith("_"):
@@ -65,18 +97,17 @@ def tune_values(obj):
 def apply_tune(values, source):
     unknown = [k for k in values if k not in TUNE]
     if unknown:
-        print(f"! {source}: tham số lạ {unknown} (xem tune.json / TUNE trong bco_brain.py)", file=sys.stderr)
+        print(f"! {source}: tham số lạ {unknown} (xem tune.jsonc / TUNE trong bco_brain.py)", file=sys.stderr)
     TUNE.update({k: v for k, v in values.items() if k in TUNE})
 
 
-# defaults above < tune.json (the switches, with descriptions) < BCO_TUNE env var
+# defaults above < tune.jsonc (the switches, notes as comments) < BCO_TUNE env var
 try:
-    with open(TUNE_FILE, encoding="utf-8") as _f:
-        apply_tune(tune_values(json.load(_f)), "tune.json")
+    apply_tune(tune_values(read_jsonc(TUNE_FILE)[0]), "tune.jsonc")
 except FileNotFoundError:
     pass
 except json.JSONDecodeError as _e:
-    print(f"! tune.json lỗi JSON, dùng mặc định: {_e}", file=sys.stderr)
+    print(f"! tune.jsonc lỗi JSON, dùng mặc định: {_e}", file=sys.stderr)
 try:
     apply_tune(json.loads(os.environ.get("BCO_TUNE") or "{}"), "BCO_TUNE")
 except json.JSONDecodeError:

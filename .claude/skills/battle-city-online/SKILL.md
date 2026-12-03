@@ -60,15 +60,15 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    và vào đánh ngay nhịp đầu. Nhắc người dùng bấm **Sẵn sàng**. Runner chờ tối đa 4 giờ (`--max-wait-minutes`);
    giới hạn `--max-minutes 40` chỉ tính từ lúc trận bắt đầu, nên vào phòng sớm bao lâu cũng không sao.
 
-## 3b. Công tắc tính năng (`tune.json`)
-`tune.json` (cạnh SKILL.md) liệt kê các tính năng của runner, mỗi mục có `value`, `là_gì`, `giá_trị`, `thử` (kết quả thử).
+## 3b. Công tắc tính năng (`tune.jsonc`)
+`tune.jsonc` (cạnh SKILL.md) liệt kê các tính năng của runner, mỗi công tắc là một dòng `"tên": giá trị`, ghi chú (là gì, giá trị, kết quả thử) là các dòng `//` ngay trên nó.
 Runner đọc file này khi khởi động. **Xem nhanh: `bco.py tune`.** Đang bật: hit-and-run, bắn chặn đạn khi bị kẹt, canh lối ra
 (xe địch đứng yên), bắn mở làn, kẹp chéo khi bế tắc, phá bế tắc đấu súng, đua điểm, giãn nhịp gửi lại kế hoạch.
 
-Người dùng dặn bật/tắt tính năng trong prompt → chỉnh trong lúc chạy trận này, **không sửa `tune.json`** (file dùng chung):
+Người dùng dặn bật/tắt tính năng trong prompt → chỉnh trong lúc chạy trận này, **không sửa `tune.jsonc`** (file dùng chung):
 - trước khi chạy runner: thêm vào đầu lệnh, ví dụ `BCO_TUNE='{"watch": 2, "block_bullets": 2}' python3 scripts/bco.py run CODE ... --detach`;
 - giữa trận: `bco.py tune CODE watch=2 hit_run=0` (ghi `control.json`, runner áp dụng ở nhịp sau).
-Chỉ sửa `tune.json` khi người dùng muốn đổi mặc định cho mọi trận.
+Chỉ sửa `tune.jsonc` khi người dùng muốn đổi mặc định cho mọi trận.
 
 | Người dùng nói | Tham số |
 |---|---|
