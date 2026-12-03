@@ -115,6 +115,42 @@ Dùng skill battle-city-online. PHÒNG: ABCD. Chiến thuật adaptive.
 Chơi tới khi trận kết thúc. Không dừng, không hỏi lại giữa trận.
 ```
 
+## Skill chạy script thế nào
+Skill chỉ là file hướng dẫn `SKILL.md`. Khi dùng skill, agent đọc file này rồi chạy các lệnh Python bằng Bash.
+Việc đánh (tìm đường, bắn, né) nằm trong `bco.py`; agent chỉ khởi động runner, theo dõi, và đổi chiến thuật khi cần.
+
+Cú pháp chung (trên Linux/macOS dùng `python3`):
+```powershell
+python .claude/skills/battle-city-online/scripts/bco.py <lệnh> [tham số]
+```
+Biến môi trường: `BCO_TOKEN` (bắt buộc); `BCO_BASE_URL` (mặc định `http://tank.recoff.cloud/api/v1`) và `BCO_AGENT_MODEL` là tùy chọn.
+
+Các lệnh agent chạy trong một trận, theo thứ tự:
+| Bước | Lệnh | Tác dụng |
+|---|---|---|
+| 1 | `bco.py info ABCD` | Gọi API cho phòng để nút **Sẵn sàng** bật lên; in bạn ở bên `top` hay `bottom` |
+| 2 | `bco.py rules ABCD` | Đọc luật trận (một lần) |
+| 3 | ghi `bco-data/ABCD/plan.json` | Dịch chiến thuật bằng lời thành vai cho từng xe |
+| 4 | `bco.py run ABCD --strategy scripted --detach` | Chạy runner nền: mỗi 0,5 giây lấy state, tính toán, gửi `/plan` |
+| 5 | `bco.py watch ABCD --seconds 25 --ensure` (lặp lại) | Theo dõi và tự bật lại runner nếu nó chết; mã thoát 3 = trận kết thúc |
+
+Lệnh phụ:
+```powershell
+bco.py run ABCD --strategy adaptive --detach        # không có plan.json, để script tự chọn chiến thuật
+bco.py run ABCD --plan my_plan.json --detach        # dùng file plan riêng
+bco.py plan ABCD 2:stop 2:move:down:4 2:fire:up:3   # ra lệnh tay gấp cho xe 2 (TANK:DO[:DIR[:N]])
+bco.py stop ABCD all                                # xoá kế hoạch mọi xe
+bco.py analyze bco-data/ABCD/state-latest.json --side bottom   # xem bản đồ và quyết định
+bco.py strategies                                   # liệt kê chiến thuật và vai
+```
+Muốn đổi chiến thuật giữa trận mà không dừng runner, ghi vào `bco-data/ABCD/control.json`, ví dụ `{"strategy":"fortress"}`, `{"pause":true}` hoặc `{"quit":true}`.
+
+Gọi skill trong Claude Code:
+```
+/battle-city-online ABCD — 2 xe vây hông trái, 1 xe săn, 1 xe giữ nhà
+```
+Hoặc gọi subagent: `Dùng agent bco-commander chơi phòng ABCD, chiến thuật …`. Agent sẽ tự chạy chuỗi lệnh ở trên.
+
 ## Chạy bằng Python, không cần Claude
 Tạo phòng trên web (đấu với bot hoặc người), rồi để skill tự đánh bằng một lệnh:
 ```powershell
