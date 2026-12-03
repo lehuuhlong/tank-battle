@@ -35,7 +35,8 @@ TUNE = {
     "duel_min_dist": 8,
     "crossfire": 1,         # 2 hunters on a stalemated enemy (2 = also any parked one), firing from different directions
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
-    "block_bullets": 1,     # reflex: shoot down an incoming bullet when a dodge cannot make it in time
+    "block_bullets": 1,     # reflex: shoot down an incoming bullet when boxed in (no side cell to dodge to);
+                            #   2 = also when a dodge would be too late (costs lives with rush/hunt plans)
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
 try:
@@ -609,6 +610,8 @@ def block_bullet(game, tank, memory, dodge_dec=None):
         return None   # if the bullets miss each other ours flies on into our own eagle
     latency = memory.get("effect_in", float(game.schema.get("reaction_latency_s", 0.6)))
     arrive = dist / float(game.schema.get("bullet_cells_per_s", 8.0))
+    if dodge_dec is not None and TUNE["block_bullets"] < 2:
+        return None
     if dodge_dec is not None and dodge_dec.steps:
         cells = dodge_dec.steps[0].get("cells", 1)
         if latency + cells / float(game.schema.get("tank_cells_per_s", 3.0)) + 0.15 < arrive:
