@@ -24,7 +24,8 @@ import time
 
 from bco_core import (SCHEMA_PATH, ApiError, Client, find_map_rows, find_rejections, load_schema,
                       normalize, detect_side, render)
-from bco_brain import ROLE_HELP, STRATEGIES, Commander, decide_all, defense_posts, get_strategy, summary_line
+from bco_brain import (ROLE_HELP, STRATEGIES, TUNE, TUNE_FILE, Commander, apply_tune, decide_all, defense_posts,
+                       get_strategy, summary_line, tune_values)
 
 DATA_DIR = os.environ.get("BCO_DATA_DIR", os.path.join(os.getcwd(), "bco-data"))
 
@@ -228,6 +229,39 @@ def cmd_strategies(a):
         print(f"  {k:24s} {v}")
 
 
+def cmd_tune(a):
+    """No CODE: print the feature switches (tune.json + overrides). With CODE: change them mid-match
+    through control.json (the runner picks the file up on its next cycle)."""
+    if not a.code:
+        try:
+            doc = load_json(TUNE_FILE)
+        except (OSError, json.JSONDecodeError):
+            doc = {}
+        print("Tính năng (tune.json; BCO_TUNE ghi đè). Đổi giữa trận: bco.py tune CODE key=value ...\n")
+        for k, v in doc.items():
+            if k.startswith("_") or not isinstance(v, dict):
+                continue
+            print(f"■ {k} = {TUNE.get(k)}   ({v.get('giá_trị', '')})")
+            print(f"    {v.get('là_gì', '')}")
+            if v.get("thử"):
+                print(f"    thử: {v['thử']}")
+        return
+    changes = {}
+    for kv in a.settings:
+        k, _, v = kv.partition("=")
+        if k not in TUNE or not _:
+            sys.exit(f"tham số lạ hoặc thiếu '=': {kv} (xem: bco.py tune)")
+        try:
+            changes[k] = json.loads(v)
+        except json.JSONDecodeError:
+            changes[k] = v
+    path = os.path.join(match_dir(a.code), "control.json")
+    ctl = load_json(path) if os.path.exists(path) else {}
+    ctl["tune"] = {**(ctl.get("tune") or {}), **changes}
+    save_json(path, ctl)
+    print(f"# đã ghi {path}: tune={ctl['tune']} (runner áp dụng ở nhịp sau)")
+
+
 def cmd_plan(a):
     c = Client()
     code = resolve_code(c, a.code)
@@ -348,6 +382,9 @@ def cmd_run(a):
                     print("# dừng theo control.json")
                     break
                 paused = bool(ctl.get("pause"))
+                if isinstance(ctl.get("tune"), dict) and ctl["tune"]:
+                    apply_tune(tune_values(ctl["tune"]), "control.json")
+                    print(f"# đổi tham số → {ctl['tune']}", flush=True)
                 if ctl.get("strategy"):
                     new = with_defaults(ctl["strategy"], {k: str(v) for k, v in ctl.get("params", {}).items()})
                     if (ctl["strategy"], new) != (name, params):
@@ -531,6 +568,8 @@ def main():
     p.add_argument("--strategy", action="append"); p.add_argument("--param", action="append", default=[])
     p.add_argument("--no-map", action="store_true"); p.set_defaults(fn=cmd_analyze)
     p = sub.add_parser("strategies"); p.set_defaults(fn=cmd_strategies)
+    p = sub.add_parser("tune", help="xem / đổi các công tắc tính năng (tune.json)"); p.add_argument("code", nargs="?")
+    p.add_argument("settings", nargs="*", help="key=value"); p.set_defaults(fn=cmd_tune)
     p = sub.add_parser("plan"); p.add_argument("code"); p.add_argument("steps", nargs="*"); p.add_argument("--json")
     p.set_defaults(fn=cmd_plan)
     p = sub.add_parser("order"); p.add_argument("code"); p.add_argument("tank", type=int)

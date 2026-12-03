@@ -60,6 +60,26 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    và vào đánh ngay nhịp đầu. Nhắc người dùng bấm **Sẵn sàng**. Runner chờ tối đa 4 giờ (`--max-wait-minutes`);
    giới hạn `--max-minutes 40` chỉ tính từ lúc trận bắt đầu, nên vào phòng sớm bao lâu cũng không sao.
 
+## 3b. Công tắc tính năng (`tune.json`)
+`tune.json` (cạnh SKILL.md) liệt kê các tính năng của runner, mỗi mục có `value`, `là_gì`, `giá_trị`, `thử` (kết quả thử).
+Runner đọc file này khi khởi động. **Xem nhanh: `bco.py tune`.** Đang bật: hit-and-run, bắn chặn đạn khi bị kẹt, canh lối ra
+(xe địch đứng yên), bắn mở làn, kẹp chéo khi bế tắc, phá bế tắc đấu súng, đua điểm, giãn nhịp gửi lại kế hoạch.
+
+Người dùng dặn bật/tắt tính năng trong prompt → chỉnh trong lúc chạy trận này, **không sửa `tune.json`** (file dùng chung):
+- trước khi chạy runner: thêm vào đầu lệnh, ví dụ `BCO_TUNE='{"watch": 2, "block_bullets": 2}' python3 scripts/bco.py run CODE ... --detach`;
+- giữa trận: `bco.py tune CODE watch=2 hit_run=0` (ghi `control.json`, runner áp dụng ở nhịp sau).
+Chỉ sửa `tune.json` khi người dùng muốn đổi mặc định cho mọi trận.
+
+| Người dùng nói | Tham số |
+|---|---|
+| "bắn xong chạy", "hit and run" / "đứng bắn, không lùi" | `hit_run=1` / `hit_run=0` |
+| "bắn chặn đạn hết", "chặn đạn kể cả lúc né được" | `block_bullets=2` |
+| "canh lối ra mọi xe nấp" / "đừng canh lối ra" | `watch=2` / `watch=0` |
+| "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` / `open_lane=1` |
+| "2 xe kẹp 1 xe địch", "kẹp chéo" | `crossfire=2` |
+| "xe ở nhà phục kích" | `ambush_home=1` |
+| "đừng tính đua điểm" | `race_close=0` |
+
 ## 4. Bản đồ và toạ độ
 - Lưới 42×42; `x` tăng sang phải, `y` tăng xuống dưới, `y=0` là hàng trên cùng. Xe và đại bàng đều là khối 2×2, toạ độ là ô trên-trái.
 - Ký hiệu:
@@ -117,7 +137,8 @@ Lặp: `bco.py watch CODE --seconds 25 --ensure` → in 1 dòng → xử lý n�
 - Mã thoát 4 (runner đã chết, không có `--ensure` hoặc chưa từng `--detach`): chạy `bco.py run CODE … --detach`, xem lý do trong `runner.log`.
 - Đổi chiến thuật **mà không dừng runner**:
   - sửa `bco-data/CODE/plan.json` (runner đọc lại ngay ở nhịp sau), hoặc
-  - ghi `bco-data/CODE/control.json`, ví dụ `{"strategy":"fortress","params":{"hunters":"1"}}`, `{"pause":true}` hay `{"quit":true}`.
+  - ghi `bco-data/CODE/control.json`, ví dụ `{"strategy":"fortress","params":{"hunters":"1"}}`, `{"pause":true}` hay `{"quit":true}`, hoặc
+  - bật/tắt tính năng: `bco.py tune CODE watch=2 hit_run=0` (mục 3b).
 - Lệnh tay gấp: `bco.py plan CODE 2:stop 2:move:down:4 2:fire:up:3` (đặt `stop` đầu tiên để thay việc). Runner có thể ghi đè lệnh này ở nhịp sau, nên muốn giữ lâu thì sửa vai trong plan.json.
 
 ## 7. Xử lý sự kiện (runner tự làm; bạn theo dõi)

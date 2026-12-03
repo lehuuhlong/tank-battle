@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, Tank, direction_between, build_path, dijkstra, event_tank,
                       event_type, find_rejections, overlaps, path_to_steps, trace)
 
-# Tunable numbers (defaults found by benchmarking on the practice server). Override for experiments with
-# the BCO_TUNE env var, e.g. BCO_TUNE='{"danger_w": 6}'.
+# Tunable numbers (defaults found by benchmarking on the practice server). The feature switches are also
+# listed, with descriptions, in ../tune.json (read at start); the BCO_TUNE env var overrides both, e.g.
+# BCO_TUNE='{"danger_w": 6}'; mid-match: `bco.py tune CODE key=value` (control.json "tune").
 TUNE = {
     "danger_w": 8,          # path cost per enemy firing lane crossing a cell
     "fire_range": 18,       # max distance for an instant shot at an aligned enemy
@@ -32,7 +33,7 @@ TUNE = {
     "duel_shots": 6,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
     "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
-    "duel_min_dist": 8,
+    "duel_min_dist": 8,     #   only shots from at least this far count (close duels still pay off)
     "crossfire": 1,         # 2 hunters on a stalemated enemy (2 = also any parked one), firing from different directions
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
     "block_bullets": 1,     # reflex: shoot down an incoming bullet when boxed in (no side cell to dodge to);
@@ -46,12 +47,40 @@ TUNE = {
     "watch_range": 14,      #   longest watch lane
     "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
     "hit_run": 1,           # after a shot at a tank, sidestep 1-2 cells out of its lane in the same plan
-    "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
+    "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)
 }
+TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.json")
+
+
+def tune_values(obj):
+    """{name: value} from a tune.json-style dict: plain values or {"value": …, …}; keys starting with _ skipped."""
+    out = {}
+    for k, v in (obj or {}).items():
+        if k.startswith("_"):
+            continue
+        out[k] = v.get("value") if isinstance(v, dict) else v
+    return out
+
+
+def apply_tune(values, source):
+    unknown = [k for k in values if k not in TUNE]
+    if unknown:
+        print(f"! {source}: tham số lạ {unknown} (xem tune.json / TUNE trong bco_brain.py)", file=sys.stderr)
+    TUNE.update({k: v for k, v in values.items() if k in TUNE})
+
+
+# defaults above < tune.json (the switches, with descriptions) < BCO_TUNE env var
 try:
-    TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
-except json.JSONDecodeError:
+    with open(TUNE_FILE, encoding="utf-8") as _f:
+        apply_tune(tune_values(json.load(_f)), "tune.json")
+except FileNotFoundError:
     pass
+except json.JSONDecodeError as _e:
+    print(f"! tune.json lỗi JSON, dùng mặc định: {_e}", file=sys.stderr)
+try:
+    apply_tune(json.loads(os.environ.get("BCO_TUNE") or "{}"), "BCO_TUNE")
+except json.JSONDecodeError:
+    print("! BCO_TUNE không phải JSON hợp lệ, bỏ qua", file=sys.stderr)
 
 STRATEGIES = {}
 

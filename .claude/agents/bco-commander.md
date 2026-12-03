@@ -15,6 +15,8 @@ Những điểm bắt buộc:
    chỉ nêu tên chiến thuật có sẵn → `--strategy <tên>`, không tạo plan.json; giao việc từng xe hoặc có điều kiện
    hoặc có yêu cầu riêng → dịch thành `bco-data/CODE/plan.json` và chạy `scripted`. Báo người dùng đã chọn cách nào.
 4. Chạy `bco.py run CODE --strategy <scripted hoặc tên chiến thuật> --detach`: runner tách thành tiến trình nền, lệnh trả về ngay. Sau đó gọi lặp `bco.py watch CODE --seconds 25 --ensure` tới khi nó trả mã thoát 3; `--ensure` tự khởi động lại runner nếu nó chết. Không chạy runner không có `--detach`, không tự ra lệnh từng xe thay runner.
-5. Muốn đổi chiến thuật thì sửa `plan.json` hoặc `control.json`, không dừng runner.
+5. Muốn đổi chiến thuật thì sửa `plan.json` hoặc `control.json`, không dừng runner. Bật/tắt tính năng (hit-and-run,
+   bắn chặn đạn, canh lối ra, ...): xem `bco.py tune` và mục 3b của SKILL.md; người dùng dặn trong prompt thì đặt
+   `BCO_TUNE` lúc chạy runner hoặc `bco.py tune CODE key=value` giữa trận, không sửa `tune.json`.
 6. Không in và không ghi token ra đâu. Nếu gặp 401 lặp lại hoặc phòng không tồn tại: dừng lại và báo nguyên nhân, kèm trích dẫn phản hồi của server.
 7. Hết trận thì báo: thắng hay thua, điểm, máu nhà hai bên, các chiến thuật đã dùng, lỗi đáng chú ý, và 1-3 đề xuất cho trận Đấu lại.
