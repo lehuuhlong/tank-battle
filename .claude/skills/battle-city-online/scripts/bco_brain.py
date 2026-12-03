@@ -28,9 +28,11 @@ TUNE = {
     "ambush_home": 0,       # adaptive: the home tank plays `ambush` instead of `defend`
     "replan_s": 2.0,        # a moving tank gets a new plan for the same kind of job at most this often
     "spot_keep": 8,         # cost bonus for keeping last cycle's eagle firing spot (stops flip-flopping)
+    "spot_keep_frac": 0.25, #   … or this fraction of its cost, whichever is larger (far spots: costs swing with enemy lanes)
     "duel_shots": 0,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
-    "duel_avoid_s": 10.0,   #   for this many seconds (0 = off: vs the practice bot duels still pay off)
+    "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
+    "duel_min_dist": 8,     #   only shots from at least this far count (close duels still pay off)
 }
 try:
     TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
@@ -233,10 +235,10 @@ def fence_post(memory, enemy):
     return None
 
 
-def note_duel(game, memory, enemy, d):
+def note_duel(game, memory, enemy, d, dist):
     """Count shot decisions at `enemy` along one axis. Too many without a kill (both sides keep firing
     head-on and the bullets cancel) → stalemate: stop shooting it along that axis for a while."""
-    if TUNE["duel_shots"] <= 0:
+    if TUNE["duel_shots"] <= 0 or dist < TUNE["duel_min_dist"]:
         return
     axis = "col" if d in ("up", "down") else "row"
     log = memory.setdefault("duels", {})
@@ -244,13 +246,19 @@ def note_duel(game, memory, enemy, d):
     lst = [t for t in log.get(k, []) if game.now - t < TUNE["duel_window_s"]] + [game.now]
     log[k] = lst
     if len(lst) >= TUNE["duel_shots"]:
-        memory.setdefault("stalemate", {})[enemy.id] = (axis, game.now + TUNE["duel_avoid_s"])
+        memory.setdefault("stalemate", {})[enemy.id] = (axis, game.now + TUNE["duel_avoid_s"], enemy.pos)
         log[k] = []
 
 
-def stalemate_axis(game, memory, enemy):
+def stalemate_axis(game, memory, enemy, dist=None):
+    """Axis of a stalemated duel with this enemy — only while it is still parked where the duel was
+    (and, for a shot, still far away): an enemy that moves or comes close is fair game again."""
     v = (memory.get("stalemate") or {}).get(enemy.id)
-    return v[0] if v and v[1] > game.now else None
+    if not v or v[1] <= game.now or abs(enemy.x - v[2][0]) + abs(enemy.y - v[2][1]) > 2:
+        return None
+    if dist is not None and dist < TUNE["duel_min_dist"]:
+        return None
+    return v[0]
 
 
 def guarded_axis(game, memory, enemy):
@@ -368,18 +376,18 @@ def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_bas
         hit = shot_at(game, tank, d, max_range)
         if hit["kind"] == "enemy" and hit["bricks"] <= max_bricks and hittable(game, memory, hit["obj"], hit["dist"]) \
                 and not own_eagle_in_line(game, tank.pos, d, star3(tank)) \
-                and stalemate_axis(game, memory, hit["obj"]) != ("col" if d in ("up", "down") else "row"):
+                and stalemate_axis(game, memory, hit["obj"], hit["dist"]) != ("col" if d in ("up", "down") else "row"):
             score = 100 - hit["dist"]
             if best is None or score > best[0]:
                 # ≥2 bullets: head-on bullets cancel each other, the follow-up one decides the duel
-                best = (score, d, hit["bricks"] + TUNE["fire_min"] + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}", hit["obj"])
+                best = (score, d, hit["bricks"] + TUNE["fire_min"] + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}", hit["obj"], hit["dist"])
         elif (allow_base and hit["kind"] == "enemy_base" and hit["bricks"] <= 2
               and game.in_enemy_half(tank.y) and eagle_vulnerable(game, memory)):
             best = (1000, d, 3, "bắn đại bàng")
     if best:
         _, d, count, note, *target = best
         if target:
-            note_duel(game, memory, target[0], d)
+            note_duel(game, memory, target[0], d, target[1])
         return Decision(job=f"shoot:{d}", steps=[fire_step(d, count)], urgent=True, note=note)
     return None
 
@@ -642,12 +650,18 @@ def firing_spots(game, tank, target_anchor, target_kind, memory, max_bricks=1, n
     return out, prev
 
 
-def sticky(memory, key, options, margin=8):
-    """Keep last cycle's choice unless a new option is better by > margin (stops flip-flopping)."""
+def keep_frac(game, tank):
+    """Still in our half = far from every eagle spot: their costs swing with the enemy lanes in
+    between, so hold on to the chosen spot (no left/right dithering). In the enemy half: switch freely."""
+    return 0.0 if game.in_enemy_half(tank.y) else TUNE["spot_keep_frac"]
+
+
+def sticky(memory, key, options, margin=8, frac=0.0):
+    """Keep last cycle's choice unless a new option is better by > max(margin, frac × its cost)."""
     best = options[0]
     prev = memory.get(key)
     for o in options:
-        if o[1] == prev and o[0] <= best[0] + margin:
+        if o[1] == prev and o[0] <= best[0] + max(margin, frac * o[0]):
             best = o
             break
     memory[key] = best[1]
@@ -682,7 +696,7 @@ def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None, f
                                    max_bricks=2, need_enemy_half=True, exclude=taken)
     if not spots:
         return None
-    cost, spot, d, bricks = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"])
+    cost, spot, d, bricks = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"], keep_frac(game, tank))
     return _attack_at(game, tank, memory, coordinate, taken, spot, d, bricks, prev)
 
 
@@ -719,7 +733,7 @@ def stage(game, tank, memory, taken=None, prefer=None, forced=None):
                                    need_enemy_half=True, exclude=taken, assume_star3=True)
     if not spots:
         return None
-    _, spot, d, _ = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"])
+    _, spot, d, _ = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"], keep_frac(game, tank))
     taken.append(spot)
     if tank.pos == spot:
         return Decision(job=f"stage_aim:{spot}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}])
@@ -753,7 +767,7 @@ def hunt(game, tank, memory, target=None):
             # shielded (or not spawned yet): aim and wait; reflex fires the moment the shield is gone
             return Decision(job=f"hunt_wait:{target.id}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}],
                             note=f"chờ xe địch {target.id} hết khiên")
-        note_duel(game, memory, target, d)
+        note_duel(game, memory, target, d, abs(spot[0] - target.x) + abs(spot[1] - target.y))
         return Decision(job=f"hunt_fire:{target.id}", steps=[fire_step(d, count)], urgent=True)
     # target moves: label by target + coarse area so we re-plan when it relocates
     return go_to(game, tank, spot, prev, f"hunt:{target.id}@{target.x // 6},{target.y // 6}",
@@ -996,14 +1010,14 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
                 spots, prev = firing_spots(game, t, game.enemy_base, "enemy_base", memory, need_enemy_half=True, **kw)
             # thin the list (one spot per area) and keep the old spot cheap (no flip-flop)
             picked, old = [], memory.get(("eagle_spot", tid))
-            keep = TUNE["spot_keep"]
+            keep, frac = TUNE["spot_keep"], keep_frac(game, t)
             for c, sp, d, br in spots:
                 if all(abs(sp[0] - q[1][0]) + abs(sp[1] - q[1][1]) >= 3 for q in picked):
-                    picked.append((c - (keep if sp == old else 0), sp, d, br))
+                    picked.append((c - (max(keep, frac * c) if sp == old else 0), sp, d, br))
                 if len(picked) >= 6:
                     break
             if old and all(q[1] != old for q in picked):   # last spot still usable: keep it in the race
-                picked += [(c - keep, sp, d, br) for c, sp, d, br in spots if sp == old][:1]
+                picked += [(c - max(keep, frac * c), sp, d, br) for c, sp, d, br in spots if sp == old][:1]
             cands[tid] = (picked, prev)
         ids = [tid for tid in attackers if cands[tid][0]]
         best = (float("inf"), None)
