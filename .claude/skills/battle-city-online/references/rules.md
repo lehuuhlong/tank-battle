@@ -64,6 +64,7 @@ còn nhiều mạng → xe ở lâu hơn trong nửa sân đối phương → b�
 ## Địa hình
 `.` trống (đi được) · `#` gạch (bắn vỡ) · `@` thép (chỉ 3 sao bắn vỡ) · `~` nước (xe không qua, đạn bay qua) ·
 `%` bụi cây (không chặn gì, để nấp) · `-` băng (xe bị trượt).
+Bụi chỉ che trên màn hình: state API vẫn liệt kê xe địch đứng trong bụi (log thật: xe địch ở (10,22) trong `%` vẫn có toạ độ), nên runner vẫn ngắm và bắn được.
 
 Bản đồ ASCII còn **vẽ đè các khối 2×2** (nhìn từ phía bạn):
 `11` `22` `33` `44` = xe ta (chữ số = số xe) · `OO` = xe địch · `HH` = đại bàng ta (home) · `TT` = đại bàng địch (target) ·
@@ -220,6 +221,9 @@ khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `
 | `ghost_hunt` | 1 = xe săn được ra đón sẵn ở điểm hồi sinh |
 | `shield_fire` | 1 = bắn canh lúc khiên hồi sinh hết |
 | `ambush_home` | 1 = `adaptive` cho xe ở nhà dùng vai `ambush` thay `defend` (mặc định 0: với bot Khó, hạ/bị hạ 1,58 so với 1,79; dùng khi địch hay lao vào nhà ta) |
+| `replan_s` | Xe đang chạy mà việc vẫn cùng loại (chỉ đổi mục tiêu/chỗ đứng) thì chờ ít nhất bấy nhiêu giây mới dừng và gửi kế hoạch mới (mặc định 2,0; 0 = tắt). Sửa lỗi log thật: xe gửi stop + kế hoạch mới gần như mỗi vòng nên đứng yên ~75 s |
+| `spot_keep` | Điểm thưởng giữ chỗ bắn đại bàng của vòng trước (chống đổi qua đổi lại giữa các chỗ xa nhau); chỗ cũ còn dùng được thì luôn được xét lại |
+| `duel_shots`, `duel_window_s`, `duel_avoid_s` | Chống đấu súng bế tắc: bắn một xe địch dọc một trục `duel_shots` lần trong `duel_window_s` giây mà nó vẫn sống (đạn đối đầu triệt tiêu) → `duel_avoid_s` giây không bắn nó theo trục đó nữa, xe săn vòng sang trục vuông góc. Mặc định 0 = tắt (với bot luyện tập đấu trực diện vẫn có lợi: bật 6 thì hạ/bị hạ 1,70 so với 2,05). Trên server thật nếu thấy hai xe bắn nhau thẳng mặt cả phút: `BCO_TUNE='{"duel_shots": 6}' python3 scripts/bco.py run ...` |
 
 ## Gợi ý điều chỉnh giữa trận (sửa plan.json hoặc control.json)
 - Địch dồn quân vây nhà ta → `fortress` hoặc `balanced` với `roles=siege,defend,defend,hunt`.

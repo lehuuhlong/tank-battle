@@ -26,6 +26,11 @@ TUNE = {
     "ghost_hunt": 1,        # hunters may pre-position on a respawning enemy's spawn point
     "shield_fire": 1,       # fire at a shielded enemy if its (known) spawn shield is gone when the bullet arrives
     "ambush_home": 0,       # adaptive: the home tank plays `ambush` instead of `defend`
+    "replan_s": 2.0,        # a moving tank gets a new plan for the same kind of job at most this often
+    "spot_keep": 8,         # cost bonus for keeping last cycle's eagle firing spot (stops flip-flopping)
+    "duel_shots": 0,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
+    "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
+    "duel_avoid_s": 10.0,   #   for this many seconds (0 = off: vs the practice bot duels still pay off)
 }
 try:
     TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
@@ -228,6 +233,32 @@ def fence_post(memory, enemy):
     return None
 
 
+def note_duel(game, memory, enemy, d):
+    """Count shot decisions at `enemy` along one axis. Too many without a kill (both sides keep firing
+    head-on and the bullets cancel) → stalemate: stop shooting it along that axis for a while."""
+    if TUNE["duel_shots"] <= 0:
+        return
+    axis = "col" if d in ("up", "down") else "row"
+    log = memory.setdefault("duels", {})
+    k = (enemy.id, axis)
+    lst = [t for t in log.get(k, []) if game.now - t < TUNE["duel_window_s"]] + [game.now]
+    log[k] = lst
+    if len(lst) >= TUNE["duel_shots"]:
+        memory.setdefault("stalemate", {})[enemy.id] = (axis, game.now + TUNE["duel_avoid_s"])
+        log[k] = []
+
+
+def stalemate_axis(game, memory, enemy):
+    v = (memory.get("stalemate") or {}).get(enemy.id)
+    return v[0] if v and v[1] > game.now else None
+
+
+def guarded_axis(game, memory, enemy):
+    """Axis along which this enemy cannot be beaten head-on (fence post, or a stalemated duel):
+    hunters must come at it along the other axis."""
+    return fence_post(memory, enemy) or stalemate_axis(game, memory, enemy)
+
+
 def penalties_for(game, tank, memory=None):
     """Path costs: avoid other tanks (allies soft, enemies more), enemy firing lanes, cells that just
     blocked a move (order_failed), and fence lanes (unless we are shielded)."""
@@ -336,16 +367,19 @@ def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_bas
     for d in DIRS:
         hit = shot_at(game, tank, d, max_range)
         if hit["kind"] == "enemy" and hit["bricks"] <= max_bricks and hittable(game, memory, hit["obj"], hit["dist"]) \
-                and not own_eagle_in_line(game, tank.pos, d, star3(tank)):
+                and not own_eagle_in_line(game, tank.pos, d, star3(tank)) \
+                and stalemate_axis(game, memory, hit["obj"]) != ("col" if d in ("up", "down") else "row"):
             score = 100 - hit["dist"]
             if best is None or score > best[0]:
                 # ≥2 bullets: head-on bullets cancel each other, the follow-up one decides the duel
-                best = (score, d, hit["bricks"] + TUNE["fire_min"] + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}")
+                best = (score, d, hit["bricks"] + TUNE["fire_min"] + (1 if hit["dist"] > 8 else 0), f"bắn xe địch {hit['obj'].id}", hit["obj"])
         elif (allow_base and hit["kind"] == "enemy_base" and hit["bricks"] <= 2
               and game.in_enemy_half(tank.y) and eagle_vulnerable(game, memory)):
             best = (1000, d, 3, "bắn đại bàng")
     if best:
-        _, d, count, note = best
+        _, d, count, note, *target = best
+        if target:
+            note_duel(game, memory, target[0], d)
         return Decision(job=f"shoot:{d}", steps=[fire_step(d, count)], urgent=True, note=note)
     return None
 
@@ -648,7 +682,7 @@ def attack_base(game, tank, memory, coordinate=False, taken=None, prefer=None, f
                                    max_bricks=2, need_enemy_half=True, exclude=taken)
     if not spots:
         return None
-    cost, spot, d, bricks = sticky(memory, ("eagle_spot", tank.id), spots)
+    cost, spot, d, bricks = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"])
     return _attack_at(game, tank, memory, coordinate, taken, spot, d, bricks, prev)
 
 
@@ -685,7 +719,7 @@ def stage(game, tank, memory, taken=None, prefer=None, forced=None):
                                    need_enemy_half=True, exclude=taken, assume_star3=True)
     if not spots:
         return None
-    _, spot, d, _ = sticky(memory, ("eagle_spot", tank.id), spots)
+    _, spot, d, _ = sticky(memory, ("eagle_spot", tank.id), spots, TUNE["spot_keep"])
     taken.append(spot)
     if tank.pos == spot:
         return Decision(job=f"stage_aim:{spot}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}])
@@ -701,7 +735,7 @@ def hunt(game, tank, memory, target=None):
     candidates = [target] if target else sorted(enemies, key=lambda e: abs(e.x - tank.x) + abs(e.y - tank.y))[:3]
     best = None
     for e in candidates:
-        axis = fence_post(memory, e)  # fence post faces along its row → come at it along its column
+        axis = guarded_axis(game, memory, e)  # fence post / stalemated duel along a row → come along its column
         only = {"row": "col", "col": "row"}.get(axis)
         spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=1,
                                    min_dist=5 if e.shield else 2, only_axis=only)
@@ -719,6 +753,7 @@ def hunt(game, tank, memory, target=None):
             # shielded (or not spawned yet): aim and wait; reflex fires the moment the shield is gone
             return Decision(job=f"hunt_wait:{target.id}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}],
                             note=f"chờ xe địch {target.id} hết khiên")
+        note_duel(game, memory, target, d)
         return Decision(job=f"hunt_fire:{target.id}", steps=[fire_step(d, count)], urgent=True)
     # target moves: label by target + coarse area so we re-plan when it relocates
     return go_to(game, tank, spot, prev, f"hunt:{target.id}@{target.x // 6},{target.y // 6}",
@@ -944,7 +979,7 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
     if hunters and enemies:
         def hcost(tid, e):
             spots, _ = firing_spots(game, tanks[tid], e.pos, "enemy", memory, max_bricks=1, min_dist=5 if e.shield else 2,
-                                    only_axis={"row": "col", "col": "row"}.get(fence_post(memory, e)))
+                                    only_axis={"row": "col", "col": "row"}.get(guarded_axis(game, memory, e)))
             return spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0) if spots else None
         cap = max(hunt_cap or 1, -(-len(hunters) // len(enemies)))
         ctx["hunt_target"] = {tid: e for tid, e in assign_min_cost(hunters, enemies, hcost, cap).items() if e}
@@ -961,11 +996,14 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
                 spots, prev = firing_spots(game, t, game.enemy_base, "enemy_base", memory, need_enemy_half=True, **kw)
             # thin the list (one spot per area) and keep the old spot cheap (no flip-flop)
             picked, old = [], memory.get(("eagle_spot", tid))
+            keep = TUNE["spot_keep"]
             for c, sp, d, br in spots:
                 if all(abs(sp[0] - q[1][0]) + abs(sp[1] - q[1][1]) >= 3 for q in picked):
-                    picked.append((c - (8 if sp == old else 0), sp, d, br))
+                    picked.append((c - (keep if sp == old else 0), sp, d, br))
                 if len(picked) >= 6:
                     break
+            if old and all(q[1] != old for q in picked):   # last spot still usable: keep it in the race
+                picked += [(c - keep, sp, d, br) for c, sp, d, br in spots if sp == old][:1]
             cands[tid] = (picked, prev)
         ids = [tid for tid in attackers if cands[tid][0]]
         best = (float("inf"), None)
@@ -1754,6 +1792,8 @@ class Commander:
                     m["spawn_shield_s"] = round(0.5 * shield_s + 0.5 * (game.now - t0), 2)
         if self.prev is None:   # where they stand when we first look (spawns, unless we joined mid-match)
             m.setdefault("first_seen", {e.id: e.pos for e in game.enemy_tanks})
+        for eid in game.enemy_dead:
+            (m.get("stalemate") or {}).pop(eid, None)
         m["_was_dead"] = set(game.enemy_dead)
         m["respawn_at"] = {i: game.now + v for i, v in game.enemy_dead.items() if v is not None}
 
@@ -1834,6 +1874,11 @@ class Commander:
                 send = not fires or game.now - tm["fire_at"] >= self.min_fire_gap
             elif dec.steps and (changed or (idle and not self.pending(game, tid, tm)) or stale):
                 send = True
+                # same kind of job, only the target/spot detail changed, tank still busy: let it keep
+                # going for a while (a stop + new plan every cycle leaves the tank standing still)
+                same_kind = tm["job"] and dec.job.rsplit(":", 1)[0] == tm["job"].rsplit(":", 1)[0]
+                if changed and same_kind and tank.busy and game.now - tm["sent_at"] < TUNE["replan_s"]:
+                    send = False
             elif not dec.steps and changed and tm["job"] and had_plan:
                 out = [{"tank": tid, "do": "stop"}]   # switching to "hold": clear the old plan
                 stopped.append(tid)
