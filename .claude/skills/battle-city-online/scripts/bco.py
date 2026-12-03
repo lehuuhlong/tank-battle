@@ -335,7 +335,9 @@ def cmd_run(a):
     ctl_mtime, paused, errors, waiting_logged = None, False, 0, False
     interval, seen429, last429 = a.interval, 0, -1e9  # adaptive pace: slow down on 429, recover after 10s
     lat_est, tick_est, last_round, margin = None, None, None, a.round_margin   # round sync (see --sync)
-    deadline = time.time() + a.max_minutes * 60
+    # time limits: --max-wait-minutes before the match goes live, --max-minutes from then on
+    deadline = time.time() + a.max_wait_minutes * 60
+    live_seen = False
     while time.time() < deadline:
         t0 = time.time()
         if os.path.exists(control) and os.path.getmtime(control) != ctl_mtime:  # hot reload
@@ -386,8 +388,13 @@ def cmd_run(a):
             if not waiting_logged:
                 print(f"# chờ trận bắt đầu (status={game.status})... bấm Sẵn sàng trên trang phòng", flush=True)
                 waiting_logged = True
-            time.sleep(1)
+            # countdown: poll often so the first orders go out in the first round
+            time.sleep(0.3 if str(game.status).lower() in ("preparing", "countdown", "starting") else 1.0)
             continue
+        if not live_seen:
+            live_seen = True
+            deadline = time.time() + a.max_minutes * 60
+            print("# trận bắt đầu", flush=True)
         if paused:
             time.sleep(interval)
             continue
@@ -436,6 +443,9 @@ def cmd_run(a):
             time.sleep(min(max(0.01, wake - time.time()), 1.0))
         else:
             time.sleep(max(0.02, interval - (time.time() - t0)))
+    else:
+        print(f"# hết thời gian chờ ({a.max_wait_minutes:g} phút) mà trận chưa bắt đầu — dừng" if not live_seen
+              else f"# hết giới hạn {a.max_minutes:g} phút kể từ khi trận bắt đầu — dừng", flush=True)
 
 
 def cmd_watch(a):
@@ -532,7 +542,8 @@ def main():
     p.add_argument("--sync", choices=["late", "early", "off"], default="late",
                    help="late = lấy state ngay TRƯỚC nhịp lệnh (dữ liệu mới nhất khi lệnh có hiệu lực, mặc định)");
     p.add_argument("--round-margin", type=float, default=0.05, help="(--sync late) chừa thêm bao nhiêu giây ngoài độ trễ đo được");
-    p.add_argument("--max-minutes", type=float, default=40); p.add_argument("--quiet", action="store_true")
+    p.add_argument("--max-minutes", type=float, default=40, help="tối đa bao nhiêu phút kể từ khi trận bắt đầu")
+    p.add_argument("--max-wait-minutes", type=float, default=240, help="chờ trận bắt đầu tối đa bao nhiêu phút"); p.add_argument("--quiet", action="store_true")
     p.add_argument("--separate-stop", action="store_true", help="gọi POST /stop riêng thay vì đặt stop đầu /plan")
     p.add_argument("--detach", action="store_true", help="chạy runner thành tiến trình nền độc lập rồi trả về ngay (khuyên dùng)")
     p.set_defaults(fn=cmd_run)

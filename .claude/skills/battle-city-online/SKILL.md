@@ -48,7 +48,9 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    Lệnh trả về ngay; runner chạy thành tiến trình riêng, ghi log ở `bco-data/CODE/runner.log`.
    **Không bao giờ chạy `bco.py run` không có `--detach`**: lệnh Bash thường của Claude Code bị dừng sau ~2 phút, runner chết
    theo và xe đứng yên → thua. **Không tự ra lệnh từng xe bằng tay thay cho runner** (mỗi lần mất vài giây, bot phản ứng mỗi 0,1 giây).
-   Nếu trận chưa `live`, runner tự chờ; nhắc người dùng bấm **Sẵn sàng**.
+   Nếu trận chưa `live`, runner tự chờ (hỏi state mỗi 1 giây, mỗi 0,3 giây khi đang đếm ngược `preparing`; không ra lệnh)
+   và vào đánh ngay nhịp đầu. Nhắc người dùng bấm **Sẵn sàng**. Runner chờ tối đa 4 giờ (`--max-wait-minutes`);
+   giới hạn `--max-minutes 40` chỉ tính từ lúc trận bắt đầu, nên vào phòng sớm bao lâu cũng không sao.
 
 ## 4. Bản đồ và toạ độ
 - Lưới 42×42; `x` tăng sang phải, `y` tăng xuống dưới, `y=0` là hàng trên cùng. Xe và đại bàng đều là khối 2×2, toạ độ là ô trên-trái.
@@ -118,7 +120,7 @@ Lặp: `bco.py watch CODE --seconds 25 --ensure` → in 1 dòng → xử lý n�
 | Nhà ta bị bắn | Vai `defend` mở rộng vùng chặn trong 8 giây | `watch` báo "NHÀ TA MẤT MÁU": cân nhắc thêm vai `defend` hoặc `guard_front` |
 | `429` (gọi API quá nhiều) | Client tự chờ rồi gửi lại | Vẫn bị: tăng `--interval` |
 | `404 room … (your current room is XXXX)` | Runner dừng và in thông báo | Chạy lại `bco.py run` với mã phòng hiện tại `XXXX` |
-| `409 the match has not started yet` / trạng thái `scheduled`, `preparing` | Runner tự chờ, không ra lệnh | Nhắc người dùng bấm Sẵn sàng |
+| `409 the match has not started yet` / trạng thái `scheduled`, `preparing` | Runner tự chờ, không ra lệnh, vào đánh ngay khi `live` | Nhắc người dùng bấm Sẵn sàng; trong lúc chờ dùng `watch CODE --seconds 90 --ensure` cho đỡ tốn lượt |
 | `409 room … is over (finished)` | Runner thấy `finished` và dừng | Sang mục 8 |
 
 ## 8. Khi trận kết thúc
