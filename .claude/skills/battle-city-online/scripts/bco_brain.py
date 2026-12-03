@@ -51,11 +51,11 @@ TUNE = {
     "armor_hunt": 1,        # adaptive, armor phase: the collect tank hunts when no item is left (instead of
                             #   walking to an eagle firing spot long before the armor ends)
     "scout_assign": 1,      # adaptive: home roles go to the tanks closest to their posts (else: by tank number)
-    "scout_margin": 6,      #   (focus = the other sides of our eagle cost at least this much more to reach)
-    "scout_focus": 0.75,    #   (focus = at least this share of enemy spawns head for that flank)
-    "scout_attack": 0,      # adaptive: siege tanks attack the enemy eagle from the side the map scout found cheapest
+    "scout_margin": 3,      #   (focus = the other sides of our eagle cost at least this much more to reach)
+    "scout_focus": 0.5,     #   (focus = at least this share of enemy spawns head for that flank)
+    "scout_attack": 1,      # adaptive: siege tanks attack the enemy eagle from the side the map scout found cheapest
                             #   (only when it beats the other sides by ≥ scout_margin; else free choice)
-    "scout_guard": 0,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
+    "scout_guard": 1,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
                             #   tank guards that flank instead of `defend` (off: eagle safer but fewer kills vs the bot)
 }
 TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.jsonc")

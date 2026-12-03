@@ -64,11 +64,25 @@
   // thử: mốc 100000 điểm: ngang (1,89 vs 1,82; nhà ta mất 0 vs 1 máu)
   "scout_assign": 1,
 
-  // Trinh sát bản đồ (adaptive): ≥3/4 điểm hồi sinh địch đi về cùng một hông nhà ta (hông khác xa hơn ≥ scout_margin)
-  // → xe giữ nhà dùng guard_left / guard_right thay defend. Gạch bị bắn vỡ thì trinh sát tính lại (mỗi 20 s).
+  // Trinh sát bản đồ (adaptive): ≥ scout_focus điểm hồi sinh địch đi về cùng một hông nhà ta (hông khác xa hơn ≥ scout_margin)
+  // → xe giữ nhà dùng guard_left / guard_right thay defend/ambush. Gạch bị bắn vỡ thì trinh sát tính lại (mỗi 20 s).
   // giá trị: 1 = bật, 0 = tắt
-  // thử: ép giữ hông trên 4 bản đồ địch dồn một hông: nhà ta mất 0 vs 5 máu, nhưng hạ/bị hạ 1,53 vs 1,60, thắng 15/16 vs 16/16
-  "scout_guard": 0,
+  // thử (cùng scout_attack, focus 0,5, margin 3): 2,38 vs 2,08 · 2,47 vs 2,24; riêng scout_guard: 2,27 vs 2,08
+  "scout_guard": 1,
+
+  // Ngưỡng "địch dồn một hông" cho scout_guard: tỉ lệ điểm hồi sinh địch cùng chọn một hông.
+  // giá trị: 0,5 = một nửa trở lên (mặc định), 0,75 = ba phần tư (chặt hơn, ít khi bật)
+  "scout_focus": 0.5,
+
+  // Trinh sát: một hông phải rẻ hơn các hông còn lại ít nhất bấy nhiêu (chi phí đường đi) mới tính là "rõ ràng"
+  // (dùng cho cả scout_guard và scout_attack).
+  "scout_margin": 3,
+
+  // Trinh sát bản đồ (adaptive): xe vây (siege) đánh đại bàng địch qua hông trinh sát thấy rẻ nhất
+  // (siege_left / siege_right / siege_front), chỉ khi hông đó rẻ hơn hẳn các hông khác (≥ scout_margin).
+  // giá trị: 1 = bật, 0 = mỗi xe tự chọn chỗ bắn rẻ nhất
+  // thử: 2,30 vs 2,08; cùng scout_guard: 2,38 vs 2,08 · 2,47 vs 2,24 (16 trận mỗi bên, bot Khó)
+  "scout_attack": 1,
 
   // adaptive: xe ở nhà dùng vai ambush (phục kích đường địch hay đi) thay cho defend.
   // giá trị: 1 = bật, 0 = tắt

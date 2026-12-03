@@ -46,8 +46,9 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    (`r`), rồi một dòng: địch sẽ đánh nhà ta qua hông nào (mỗi điểm hồi sinh địch "bầu" cho hông có chỗ bắn nhà ta rẻ nhất),
    ta đánh nhà địch qua hông nào rẻ nhất, xe nào gần chốt thủ nhất, và `adaptive` lúc này giao vai ra sao. Báo dòng `trinh sát:` cho người dùng.
    `adaptive` **tự** dùng kết quả này mỗi trận (tính lại mỗi 20 s vì gạch bị bắn vỡ): xe giữ nhà là xe gần chốt nhất (`scout_assign`, bật).
-   `scout_guard` (mặc định tắt): địch dồn hẳn về một hông (≥3/4 điểm hồi sinh, hông khác xa hơn ≥6) → xe giữ nhà dùng `guard_left`/`guard_right`
-   thay `defend`. Nhà an toàn hơn nhưng bớt một xe đánh, nên chỉ bật khi người dùng muốn giữ nhà chắc, hoặc khi đối thủ cứ đánh vào một hông.
+   `scout_guard` (bật): ≥1/2 điểm hồi sinh địch dồn về một hông (hông khác xa hơn ≥3) → xe giữ nhà dùng `guard_left`/`guard_right` thay `defend`/`ambush`.
+   `scout_attack` (bật): xe `siege` đánh đại bàng địch qua hông rẻ nhất (`siege_left`/`siege_right`/`siege_front`) khi hông đó rẻ hơn hẳn.
+   Hai công tắc này hiện ra trong tên việc của xe, ví dụ `siege:siege_right|…`, `siege:guard_left|…`. Bot Khó: 2,38-2,47 so với 2,08-2,24.
    Ép vai xe giữ nhà: `--param home=left|right|front|ambush|defend` lúc chạy, hoặc giữa trận ghi control.json
    `{"strategy": "adaptive", "params": {"home": "left"}}`.
 5. Chọn cách chạy theo đúng bảng này (không tự chọn khác), và nói cho người dùng biết đã chọn cách nào:
@@ -86,7 +87,8 @@ Chỉ sửa `tune.jsonc` khi người dùng muốn đổi mặc định cho mọ
 | "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` / `open_lane=1` |
 | "2 xe kẹp 1 xe địch", "kẹp chéo" | `crossfire=2` |
 | "xe ở nhà phục kích" | `ambush_home=1` |
-| "giữ hông địch hay tới", "giữ nhà chắc" / "giao xe thủ theo số xe" | `scout_guard=1` / `scout_assign=0` |
+| "đừng giữ hông, thủ thường" / "giao xe thủ theo số xe" | `scout_guard=0` / `scout_assign=0` |
+| "để xe tự chọn chỗ đánh nhà" | `scout_attack=0` |
 | "đừng tính đua điểm" | `race_close=0` |
 
 ## 4. Bản đồ và toạ độ

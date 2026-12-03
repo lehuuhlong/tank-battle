@@ -84,8 +84,8 @@ Thêm câu vào cuối prompt; agent đặt công tắc cho riêng trận đó (
 | "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` (đang bật) / `open_lane=1` |
 | "2 xe kẹp 1 xe địch" | `crossfire=2` |
 | "xe ở nhà phục kích" / "xe ở nhà giữ nhà thường" | `ambush_home=1` (đang bật) / `ambush_home=0` |
-| "giữ hông địch hay tới" | `scout_guard=1` |
-| "đánh nhà địch qua hông rẻ nhất" | `scout_attack=1` |
+| "giữ hông địch hay tới" / "đừng giữ hông" | `scout_guard=1` (đang bật) / `scout_guard=0` |
+| "đánh nhà địch qua hông rẻ nhất" / "để xe tự chọn chỗ đánh" | `scout_attack=1` (đang bật) / `scout_attack=0` |
 | "đừng tính đua điểm" | `race_close=0` |
 
 Ví dụ:
