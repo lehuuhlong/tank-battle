@@ -218,7 +218,7 @@ khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `
 | `ghost_s` | Xe địch còn bao nhiêu giây nữa hồi sinh thì coi như đã đứng ở điểm hồi sinh (âm = tắt) |
 | `ghost_hunt` | 1 = xe săn được ra đón sẵn ở điểm hồi sinh |
 | `shield_fire` | 1 = bắn canh lúc khiên hồi sinh hết |
-| `ambush_home` | 1 = `adaptive` cho xe ở nhà dùng vai `ambush` thay `defend` |
+| `ambush_home` | 1 = `adaptive` cho xe ở nhà dùng vai `ambush` thay `defend` (mặc định 0: với bot Khó, hạ/bị hạ 1,58 so với 1,79; dùng khi địch hay lao vào nhà ta) |
 
 ## Gợi ý điều chỉnh giữa trận (sửa plan.json hoặc control.json)
 - Địch dồn quân vây nhà ta → `fortress` hoặc `balanced` với `roles=siege,defend,defend,hunt`.

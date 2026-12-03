@@ -266,6 +266,16 @@ Nhớ `git pull` để có bản mới nhất.
 | Bot Vừa, mốc 20000 điểm | 4/4 | 3,4 |
 | Bot Khó, mốc 100000 điểm (phải phá nhà hoặc hết giờ) | 8/8 | 1,33 |
 
+So sánh trên 4 bản đồ cố định (`san-1`, `san-2`, `gen-11`, `gen-22`), mỗi bản đồ 2 trận với bot Khó (mức nhiễu khoảng ±0,2):
+
+| Phiên bản | Thắng | Hạ / bị hạ |
+|---|---|---|
+| Trước khi có xử lý hồi sinh | 8/8 | 1,73 |
+| Có xử lý hồi sinh (mặc định hiện nay) | 8/8 | 1,79 |
+| Như trên, xe ở nhà dùng `ambush` thay `defend` (`--param ambush_home=true`) | 8/8 | 1,58 |
+
+Bot Khó ít khi đánh thẳng vào nhà, nên xe phục kích thường đứng không; `ambush` hợp hơn khi đối thủ hay lao vào nhà ta.
+
 Chạy trên server này đã bắt được và sửa các lỗi: tự bắn trúng nhà mình, tự phá tường nhà mình bằng `move_fire`,
 lệnh bị từ chối vì hàng chờ bị dồn đôi.
 
