@@ -32,7 +32,10 @@ TUNE = {
     "duel_shots": 6,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
     "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
-    "duel_min_dist": 8,     #   only shots from at least this far count (close duels still pay off)
+    "duel_min_dist": 8,
+    "crossfire": 1,         # 2 hunters on a parked / stalemated enemy, firing from different directions
+    "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
+    "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
 try:
     TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
@@ -259,6 +262,18 @@ def stalemate_axis(game, memory, enemy, dist=None):
     if dist is not None and dist < TUNE["duel_min_dist"]:
         return None
     return v[0]
+
+
+def is_parked(game, memory, enemy):
+    p = (memory.get("parked") or {}).get(enemy.id)
+    return bool(p) and game.now - p[1] >= TUNE["camp_s"] and abs(p[0][0] - enemy.x) + abs(p[0][1] - enemy.y) <= 1
+
+
+def score_need(game):
+    """Points each side still needs to reach score_limit: (mine, enemy's) or (None, None)."""
+    if not game.score_limit or game.my_score is None or game.enemy_score is None:
+        return None, None
+    return game.score_limit - game.my_score, game.score_limit - game.enemy_score
 
 
 def guarded_axis(game, memory, enemy):
@@ -740,7 +755,7 @@ def stage(game, tank, memory, taken=None, prefer=None, forced=None):
     return go_to(game, tank, spot, prev, f"stage_go:{spot}", then={"do": "turn", "direction": d})
 
 
-def hunt(game, tank, memory, target=None):
+def hunt(game, tank, memory, target=None, avoid_dir=None):
     """Săn xe: pick the enemy whose nearest firing spot is cheapest to reach (real path cost, not
     straight-line distance), go there and fire 2+ bullets on arrival."""
     enemies = huntable(game, memory)
@@ -753,6 +768,9 @@ def hunt(game, tank, memory, target=None):
         only = {"row": "col", "col": "row"}.get(axis)
         spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=1,
                                    min_dist=5 if e.shield else 2, only_axis=only)
+        if avoid_dir:
+            # crossfire: the partner already fires from that direction; the target can face only one way
+            spots = [sp for sp in spots if sp[2] != avoid_dir] or spots
         if spots:
             # weaker targets first: fewer lives left is a sooner win for the "all lives lost" condition too
             score = spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0)
@@ -980,6 +998,28 @@ def assign_min_cost(agents, tasks, cost, cap=1, unassigned=1000.0):
     return {a: (tasks[c] if c is not None else None) for a, c in zip(agents, best[1])}
 
 
+def crossfire(game, memory, hunters, enemies, tanks, ctx):
+    """Kẹp chéo: a parked (camping) or stalemated enemy wins head-on duels — its bullets cancel ours.
+    Put a second hunter on it, firing from another direction: it can face only one of them."""
+    tgt, avoid = ctx["hunt_target"], ctx.setdefault("hunt_avoid", {})
+    dist = lambda tid, e: abs(tanks[tid].x - e.x) + abs(tanks[tid].y - e.y)
+    hard = lambda e: e is not None and not e.shield and (is_parked(game, memory, e) or stalemate_axis(game, memory, e))
+    for e in sorted((e for e in enemies if hard(e)), key=lambda e: min(dist(t, e) for t in hunters)):
+        on = sorted((tid for tid in hunters if tgt.get(tid) is e and tid not in avoid), key=lambda tid: dist(tid, e))
+        free = [tid for tid in hunters if tid not in on and tid not in avoid and not hard(tgt.get(tid))]
+        if not on:
+            continue
+        mate = on[1] if len(on) > 1 else (min(free, key=lambda tid: dist(tid, e)) if free else None)
+        if mate is None:
+            continue
+        only = {"row": "col", "col": "row"}.get(guarded_axis(game, memory, e))
+        spots, _ = firing_spots(game, tanks[on[0]], e.pos, "enemy", memory, max_bricks=1, min_dist=2, only_axis=only)
+        if not spots:
+            continue
+        tgt[mate], avoid[mate] = e, spots[0][2]
+        avoid.setdefault(on[0], None)
+
+
 def plan_team(game, memory, roles, ctx, hunt_cap=None):
     """Team-level choices before each tank runs its role (instead of first-come-first-served):
     - hunters split the enemies so the TOTAL path cost to firing spots is minimal;
@@ -997,6 +1037,8 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
             return spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0) if spots else None
         cap = max(hunt_cap or 1, -(-len(hunters) // len(enemies)))
         ctx["hunt_target"] = {tid: e for tid, e in assign_min_cost(hunters, enemies, hcost, cap).items() if e}
+        if TUNE["crossfire"] and len(hunters) >= 2:
+            crossfire(game, memory, hunters, enemies, tanks, ctx)
     attackers = [tid for tid, b in base.items() if tid in tanks and (b.startswith("siege") or b in ("rush", "stage"))]
     if len(attackers) >= 2:
         cands = {}
@@ -1402,7 +1444,7 @@ def run_role(role, game, tank, memory, ctx, free_fire=True, fire_bricks=0, item_
     elif name == "stage":
         dec = stage(game, tank, memory, ctx["taken"], forced=ctx.get("siege_spot", {}).get(tank.id))
     elif name == "hunt":
-        dec = hunt(game, tank, memory, ctx.get("hunt_target", {}).get(tank.id))
+        dec = hunt(game, tank, memory, ctx.get("hunt_target", {}).get(tank.id), ctx.get("hunt_avoid", {}).get(tank.id))
     elif name == "breaker":
         dec = break_fence(game, tank, memory, ctx.setdefault("posts", set())) or hunt(game, tank, memory)
     elif name == "defend":
@@ -1437,7 +1479,8 @@ class Adaptive(Strategy):
                "đại bàng địch sắp vỡ hoặc đang thua gần hết giờ → dồn hết vào vây; dẫn điểm gần hết giờ → co về thủ.")
     params_help = {"lead_margin": "dẫn bao nhiêu điểm thì co về thủ khi gần hết giờ (mặc định 1500)",
                    "endgame_s": "giây game còn lại coi là cuối trận (mặc định 90)",
-                   "ambush_home": "true = xe ở nhà dùng vai ambush (phục kích đường địch) thay cho defend"}
+                   "ambush_home": "true = xe ở nhà dùng vai ambush (phục kích đường địch) thay cho defend",
+                   "race_close": "còn cách mốc điểm (score_limit) bấy nhiêu điểm thì chơi theo cuộc đua điểm (mặc định 3000, 0 = tắt)"}
 
     def phase(self, game, memory):
         n = max(1, len(game.alive_tanks(True)))
@@ -1459,6 +1502,15 @@ class Adaptive(Strategy):
             return "armor", roles[:n] or ["hunt"]
         if en_hp is not None and en_hp <= 2:
             return "finish_eagle", ["siege"] * n
+        my_need, en_need = score_need(game)
+        close = self.p("race_close", TUNE["race_close"])
+        if close and en_need is not None:
+            if en_need <= close and my_need - en_need >= self.p("lead_margin", 1500):
+                # they reach the score limit first and kills will not catch up: only their eagle saves us
+                return "race_lost", ["siege"] * n
+            if my_need <= close and en_need - my_need >= self.p("lead_margin", 1500):
+                # we are about to win on points: keep scoring kills near home, stop feeding them kills
+                return "race_safe", (["hunt", "defend", "hunt", "defend"] if n >= 4 else ["defend", "hunt", "defend"])[:n]
         if endgame and lead >= self.p("lead_margin", 1500):
             return "protect_lead", ["defend"] * (n - 1) + ["hunt"]
         if endgame and lead < 0:
@@ -1538,6 +1590,8 @@ def check(cond, game, memory, tank):
         "my_base_hp": game.my_base_hp, "enemy_base_hp": game.enemy_base_hp, "time_left": game.time_left,
         "lead": lead, "invaders": sum(1 for e in game.alive_tanks(False) if game.in_my_half(e.y)),
         "enemy_alive": len(game.alive_tanks(False)),
+        "my_score": game.my_score, "enemy_score": game.enemy_score,
+        "my_need": score_need(game)[0], "enemy_need": score_need(game)[1],
         "tank_lives": tank.lives if isinstance(tank.lives, (int, float)) else None, "tank_stars": tank.stars,
     }
     for key, want in cond.items():
@@ -1668,7 +1722,7 @@ class Hunter(Strategy):
                 out[tank.id] = shot
                 continue
             target = ctx.get("hunt_target", {}).get(tank.id)
-            dec = hunt(game, tank, memory, target) or hunt(game, tank, memory)
+            dec = hunt(game, tank, memory, target, ctx.get("hunt_avoid", {}).get(tank.id)) or hunt(game, tank, memory)
             if dec:
                 dec.job = "hunter|" + dec.job
             out[tank.id] = dec or hold("hunter|no_lane")
@@ -1783,6 +1837,11 @@ class Commander:
                 ox, oy = old.get(p.id, (0.0, 0.0))
                 vel[e.id] = (0.6 * vx + 0.4 * ox, 0.6 * vy + 0.4 * oy)
         self.memory["enemy_vel"] = vel
+        parked = self.memory.setdefault("parked", {})
+        for e in game.enemy_tanks:
+            p = parked.get(e.id)
+            if not p or abs(p[0][0] - e.x) + abs(p[0][1] - e.y) > 1:
+                parked[e.id] = (e.pos, game.now)
 
     def track_spawns(self, game):
         """Learn each enemy's spawn point (where it first appears after being dead, or at the match start)

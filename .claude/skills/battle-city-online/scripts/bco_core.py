@@ -529,6 +529,7 @@ class Game:
     enemy_base_hp: int = None
     my_score: int = None
     enemy_score: int = None
+    score_limit: int = None          # first side to reach it wins (real server: "score_limit")
     events: list = field(default_factory=list)
     round: int = None                # command round counter (real server: "round")
     next_round_in_s: float = None    # real seconds until the next command round
@@ -873,6 +874,7 @@ def normalize(state, my_side=None, schema=None):
         time_left=time_left, armor_left=armor_left, armor_active=armor_active,
         my_base_hp=num("my_base_hp"), enemy_base_hp=num("enemy_base_hp"),
         my_score=num("my_score"), enemy_score=num("enemy_score"),
+        score_limit=state.get("score_limit") if isinstance(state.get("score_limit"), (int, float)) else None,
         events=events if isinstance(events, list) else [], items=items,
         round=state.get("round") if isinstance(state.get("round"), int) else None,
         next_round_in_s=parse_seconds(state.get("next_round_in_s")),
