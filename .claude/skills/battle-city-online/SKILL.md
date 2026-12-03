@@ -55,7 +55,7 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    | Người dùng nói | Cách chạy | plan.json |
    |---|---|---|
    | Không nêu chiến thuật | `--strategy adaptive` (đã tự dùng trinh sát bản đồ) | không tạo |
-   | Chỉ nêu tên một chiến thuật có sẵn (`adaptive`, `siege`, `rush`, `hunter`, `fortress`, `collector`, `balanced`, `ambush`) | `--strategy <tên>` | không tạo |
+   | Chỉ nêu tên một chiến thuật có sẵn (`adaptive`, `siege`, `rush`, `hunter`, `fortress`, `collector`, `balanced`; `ambush` là vai, không phải chiến thuật: dùng `ambush_home=1` hoặc plan.json) | `--strategy <tên>` | không tạo |
    | Giao việc cho từng xe, hoặc có điều kiện đổi vai ("xe 1-2 phá nhà, xe 3 săn", "khi nhà còn 2 máu thì…") | `--strategy scripted` | **tạo** (mục 5) |
    | Tên chiến thuật có sẵn kèm thêm yêu cầu riêng | `--strategy scripted` | **tạo**: chép vai của chiến thuật đó rồi thêm yêu cầu |
 6. Kiểm tra: `bco.py analyze bco-data/CODE/state-latest.json --side <bên> --strategy scripted --param plan=bco-data/CODE/plan.json`

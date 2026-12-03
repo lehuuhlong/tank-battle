@@ -44,6 +44,57 @@ claude-launcher-<TeamNo>.exe --allowedTools "Bash(curl:*)" "Bash(python:*)" "Bas
 ## Prompt đầu trận
 Gõ prompt **trước** khi bấm Sẵn sàng. Agent phải gọi API cho phòng thì nút Sẵn sàng mới bật. Thay `ABCD` bằng mã phòng của bạn.
 
+Token đặt trong biến môi trường `BCO_TOKEN`. Không dán token vào prompt.
+
+### Chọn kiểu prompt
+| Bạn viết | Agent chạy | `plan.json` | Đổi vai giữa trận |
+|---|---|---|---|
+| Chỉ mã phòng | `adaptive`: tự trinh sát bản đồ, tự đổi giai đoạn | không tạo | tự động theo giai đoạn |
+| Mã phòng + tên một chiến thuật có sẵn | `--strategy <tên>` | không tạo | đổi chiến thuật qua `control.json` |
+| Giao việc từng xe, có điều kiện, hoặc tên chiến thuật kèm yêu cầu riêng | `scripted` | **tạo** | `bco.py role CODE 4=defend` (agent tự làm khi `watch` in `GỢI Ý`) |
+
+### Prompt theo từng chiến thuật
+Mỗi prompt dưới đây dùng được ngay; thay `ABCD` bằng mã phòng.
+
+| Chiến thuật | Prompt | Hợp khi |
+|---|---|---|
+| `adaptive` (mặc định) | `Dùng agent bco-commander chơi phòng ABCD` | không biết đối thủ; tự đổi vai theo giáp, máu nhà, điểm, thời gian |
+| `siege` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật siege` | muốn thắng bằng phá nhà; 3 xe vây đại bàng, bắn lần lượt |
+| `rush` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật rush` | địch thủ yếu; cả đội lao vào bắn đại bàng |
+| `hunter` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật hunter` | muốn thắng bằng điểm hạ xe; mỗi xe săn một xe địch |
+| `fortress` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật fortress` | đang dẫn hoặc địch đánh nhà rất mạnh; giữ chốt quanh nhà |
+| `collector` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật collector` | bản đồ nhiều vật phẩm; nhặt ⭐ trước rồi đánh |
+| `balanced` | `Dùng agent bco-commander chơi phòng ABCD, chiến thuật balanced` | chia vai cố định theo số xe |
+| `adaptive` + phục kích | `Dùng agent bco-commander chơi phòng ABCD, xe ở nhà phục kích` | đối thủ hay lao vào nhà ta; xe thủ chốt trên đường địch tới (`ambush_home`, đang bật) |
+| `scripted` | `Dùng agent bco-commander chơi phòng ABCD: xe 1-2 phá nhà hông phải, xe 3 săn và nhặt đồ, xe 4 giữ nhà; nhà còn 2 máu thì xe 3 về giữ nhà` | bạn muốn tự giao việc từng xe |
+
+Tên chiến thuật kèm yêu cầu riêng cũng được, agent chuyển sang `scripted`:
+```
+Dùng agent bco-commander chơi phòng ABCD, chiến thuật siege nhưng xe 4 săn xe địch thay vì giữ nhà.
+```
+
+### Bật/tắt tính năng ngay trong prompt
+Thêm câu vào cuối prompt; agent đặt công tắc cho riêng trận đó (không sửa `tune.jsonc`). Xem công tắc đang bật: `python3 .claude/skills/battle-city-online/scripts/bco.py tune`.
+
+| Câu trong prompt | Công tắc |
+|---|---|
+| "hit and run" / "đứng bắn, không lùi" | `hit_run=1` (đang bật) / `hit_run=0` |
+| "bắn chặn đạn hết" / "chỉ chặn đạn khi bị kẹt" | `block_bullets=2` (đang bật) / `block_bullets=1` |
+| "canh lối ra mọi xe nấp" / "đừng canh lối ra" | `watch=2` / `watch=0` |
+| "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` (đang bật) / `open_lane=1` |
+| "2 xe kẹp 1 xe địch" | `crossfire=2` |
+| "xe ở nhà phục kích" / "xe ở nhà giữ nhà thường" | `ambush_home=1` (đang bật) / `ambush_home=0` |
+| "giữ hông địch hay tới" | `scout_guard=1` |
+| "đánh nhà địch qua hông rẻ nhất" | `scout_attack=1` |
+| "đừng tính đua điểm" | `race_close=0` |
+
+Ví dụ:
+```
+Dùng agent bco-commander chơi phòng ABCD, chiến thuật hunter.
+Bắn chặn đạn hết, canh lối ra mọi xe nấp, 2 xe kẹp 1 xe địch.
+Chơi tới khi trận kết thúc. Không dừng, không hỏi lại giữa trận.
+```
+
 ### Prompt mẫu đầy đủ
 Mỗi ý trong prompt khớp với một vai hoặc một điều kiện mà skill hiểu, nên agent dịch sang `plan.json` mà không phải đoán.
 ```
@@ -101,6 +152,9 @@ Với mọi chiến thuật, runner luôn tự làm:
 - **Cứu nhà:** xe địch nào có đường đạn tới đại bàng ta thì xe ta gần nhất bắn nó hoặc lao vào chắn làn.
 - **Tình huống khó:** tự tránh hàng rào đạn, tự đi vòng khi kẹt đường, phá gạch dưới vật phẩm để nhặt.
 - **Hồi sinh của địch:** nhớ điểm hồi sinh từng xe địch, tránh làn bắn ở đó lúc nó sắp hiện ra, bắn canh đúng lúc khiên hồi sinh hết.
+- **Hit and run, bắn chặn đạn:** bắn xong dạt ngang khỏi làn địch; đạn bay tới mà không né kịp thì bắn ngược để hai viên triệt tiêu.
+- **Trinh sát bản đồ** (`adaptive`): đoán địch tới nhà ta qua hông nào, ta đánh hông nào rẻ nhất; giao vai giữ nhà cho xe gần chốt nhất. Agent báo dòng `trinh sát:` đầu trận.
+- **Gợi ý giữa trận:** `watch` in `GỢI Ý: … → <lệnh>` khi nhà mất máu, mất nhiều xe, đua điểm, địch đứng nấp, xe kẹt; agent chạy lệnh đó và báo 1 dòng.
 
 ### Chỉnh giữa trận
 Bấm **Esc**, gõ chỉ đạo mới, và luôn kết thúc bằng câu "Tiếp tục chơi tới hết trận". Trong lúc bạn gõ, xe vẫn đánh vì vòng điều khiển chạy nền.
