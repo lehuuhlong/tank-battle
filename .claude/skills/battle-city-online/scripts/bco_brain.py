@@ -2088,6 +2088,8 @@ class Commander:
             "decisions": {str(k): v for k, v in report.items()}, "stopped": stopped,
             "rejected": {str(k): v for k, v in rejected.items()}, "warnings": game.warnings,
         }
+        if getattr(self, "loop_stats", None):
+            rec["loop"] = self.loop_stats   # runner timing: cycle period / state fetch / last request (ms)
         with open(self.log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
 

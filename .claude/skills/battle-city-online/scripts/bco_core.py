@@ -1,11 +1,13 @@
 """Battle City Online — lõi: HTTP client, bản đồ/tìm đường/đường đạn, chuẩn hoá state. Chỉ dùng thư viện chuẩn."""
 import heapq
+import http.client
 import json
 import os
 import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 
@@ -41,6 +43,14 @@ class Client:
         self.timeout = timeout
         self.retries = retries
         self.n429 = 0  # the runner watches this to slow its loop down
+        # Keep one connection open (HTTP keep-alive): a fresh TCP + TLS handshake per request costs ~2 extra
+        # round trips, and the runner makes 2 requests per 0.5 s server round. urllib (new connection every
+        # time) is kept as the fallback when a proxy is configured for this host.
+        u = urllib.parse.urlsplit(self.base)
+        self._u, self._conn = u, None
+        self.keepalive = os.environ.get("BCO_KEEPALIVE", "1") != "0" and u.scheme in ("http", "https") \
+            and not (urllib.request.getproxies().get(u.scheme) and not urllib.request.proxy_bypass(u.hostname or ""))
+        self.last_ms = None  # duration of the last request (ms)
 
     # -- low level -------------------------------------------------------
     def request(self, method, path, body=None, params=None):
@@ -54,6 +64,8 @@ class Client:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
+        if self.keepalive:
+            return self._request_keepalive(method, path, params, data, headers, url)
         last = None
         for attempt in range(self.retries + 1):
             req = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -76,6 +88,52 @@ class Client:
                 last = e
             time.sleep(0.3 * (attempt + 1))
         raise last
+
+    def _request_keepalive(self, method, path, params, data, headers, url):
+        u = self._u
+        target = (u.path.rstrip("/") + path) + ("?" + "&".join(f"{k}={v}" for k, v in params.items()) if params else "")
+        last = None
+        for attempt in range(self.retries + 1):
+            t0 = time.perf_counter()
+            try:
+                if self._conn is None:
+                    cls = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+                    self._conn = cls(u.hostname, u.port, timeout=self.timeout)
+                self._conn.request(method, target, body=data, headers=headers)
+                r = self._conn.getresponse()
+                raw, status = r.read(), r.status
+                retry_after = r.getheader("Retry-After")
+                if (r.getheader("Connection") or "").lower() == "close":
+                    self._close()
+            except (http.client.HTTPException, OSError) as e:
+                # a kept-alive connection the server already closed: reconnect and retry at once
+                self._close()
+                last = e
+                if attempt:
+                    time.sleep(0.3 * attempt)
+                continue
+            self.last_ms = (time.perf_counter() - t0) * 1000
+            payload = _decode(raw)
+            if 200 <= status < 300:
+                return payload
+            if status == 429:
+                self.n429 += 1
+                last = ApiError(status, payload, url)
+                time.sleep(float(retry_after) if retry_after and retry_after.replace(".", "").isdigit() else 1.0 * (attempt + 1))
+                continue
+            if 400 <= status < 500 or 300 <= status < 400:
+                raise ApiError(status, payload, url)
+            last = ApiError(status, payload, url)
+            time.sleep(0.3 * (attempt + 1))
+        raise last
+
+    def _close(self):
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+        self._conn = None
 
     # -- endpoints -------------------------------------------------------
     def matches(self):

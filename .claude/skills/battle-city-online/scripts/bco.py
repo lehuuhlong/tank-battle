@@ -337,7 +337,7 @@ def cmd_run(a):
     lat_est, tick_est, last_round, margin = None, None, None, a.round_margin   # round sync (see --sync)
     # time limits: --max-wait-minutes before the match goes live, --max-minutes from then on
     deadline = time.time() + a.max_wait_minutes * 60
-    live_seen = False
+    live_seen, last_t0 = False, None
     while time.time() < deadline:
         t0 = time.time()
         if os.path.exists(control) and os.path.getmtime(control) != ctl_mtime:  # hot reload
@@ -359,6 +359,7 @@ def cmd_run(a):
             except (json.JSONDecodeError, SystemExit) as e:
                 print("! control.json lỗi:", e, file=sys.stderr)
         try:
+            t_req = time.time()
             raw = client.state(code)
             t_fetch = time.time()
             errors = 0
@@ -404,6 +405,10 @@ def cmd_run(a):
             print(f"# 429 — giãn nhịp lên {interval:.2f}s", flush=True)
         elif interval > a.interval and time.time() - last429 > 10:
             interval = max(a.interval, interval / 1.25)
+        cmd.loop_stats = {"period_ms": round((t0 - last_t0) * 1000) if last_t0 else None,
+                          "state_ms": round((t_fetch - t_req) * 1000), "round": game.round,
+                          "keepalive": client.keepalive}
+        last_t0 = t0
         report, rejected = cmd.step(game)
         if not a.quiet:
             print(summary_line(game, report, rejected, cmd.memory), flush=True)
