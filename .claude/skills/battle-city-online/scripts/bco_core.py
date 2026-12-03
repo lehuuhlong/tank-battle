@@ -850,7 +850,7 @@ def normalize(state, my_side=None, schema=None):
     if not enemy_tanks and ents and ents["enemy"]:
         enemy_tanks = [Tank(id=k + 1, x=x, y=y) for k, (x, y) in enumerate(ents["enemy"])]
         found.setdefault("enemy_tanks", "map[O]")
-    if not my_tanks:
+    if not my_tanks and not (isinstance(my_raw, list) and my_raw):  # list present but all dead = respawning, fine
         warnings.append("Không tìm thấy xe của ta — điền my_tanks/tank_fields trong state-schema.json.")
 
     def num(key):
