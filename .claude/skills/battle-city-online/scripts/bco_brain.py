@@ -34,6 +34,7 @@ TUNE = {
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
     "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
     "duel_min_dist": 8,     #   only shots from at least this far count (close duels still pay off)
+    "duel_close_shots": 12, #   closer shots: stalemate after this many (real match: 16 shots at 7 cells, no kill); 0 = off
     "crossfire": 1,         # 2 hunters on a stalemated enemy (2 = also any parked one), firing from different directions
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
     "block_bullets": 1,     # reflex: shoot down an incoming bullet when boxed in (no side cell to dodge to);
@@ -326,15 +327,19 @@ def fence_post(memory, enemy):
 def note_duel(game, memory, enemy, d, dist):
     """Count shot decisions at `enemy` along one axis. Too many without a kill (both sides keep firing
     head-on and the bullets cancel) → stalemate: stop shooting it along that axis for a while."""
-    if TUNE["duel_shots"] <= 0 or dist < TUNE["duel_min_dist"]:
+    close = dist < TUNE["duel_min_dist"]
+    need = TUNE["duel_close_shots"] if close else TUNE["duel_shots"]
+    if need <= 0:
         return
     axis = "col" if d in ("up", "down") else "row"
     log = memory.setdefault("duels", {})
-    k = (enemy.id, axis)
-    lst = [t for t in log.get(k, []) if game.now - t < TUNE["duel_window_s"]] + [game.now]
+    k = (enemy.id, axis, close)
+    # close shots get a longer window (same per-shot pace as the far threshold)
+    win = TUNE["duel_window_s"] * need / max(1, TUNE["duel_shots"])
+    lst = [t for t in log.get(k, []) if game.now - t < win] + [game.now]
     log[k] = lst
-    if len(lst) >= TUNE["duel_shots"]:
-        memory.setdefault("stalemate", {})[enemy.id] = (axis, game.now + TUNE["duel_avoid_s"], enemy.pos)
+    if len(lst) >= need:
+        memory.setdefault("stalemate", {})[enemy.id] = (axis, game.now + TUNE["duel_avoid_s"], enemy.pos, close)
         log[k] = []
 
 
@@ -344,7 +349,7 @@ def stalemate_axis(game, memory, enemy, dist=None):
     v = (memory.get("stalemate") or {}).get(enemy.id)
     if not v or v[1] <= game.now or abs(enemy.x - v[2][0]) + abs(enemy.y - v[2][1]) > 2:
         return None
-    if dist is not None and dist < TUNE["duel_min_dist"]:
+    if dist is not None and dist < TUNE["duel_min_dist"] and not (len(v) > 3 and v[3]):
         return None
     return v[0]
 
