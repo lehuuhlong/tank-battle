@@ -48,10 +48,12 @@ TUNE = {
     "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
     "hit_run": 1,           # after a shot at a tank, sidestep 1-2 cells out of its lane in the same plan
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)
+    "armor_hunt": 1,        # adaptive, armor phase: the collect tank hunts when no item is left (instead of
+                            #   walking to an eagle firing spot long before the armor ends)
     "scout_assign": 1,      # adaptive: home roles go to the tanks closest to their posts (else: by tank number)
     "scout_margin": 6,      #   (focus = the other sides of our eagle cost at least this much more to reach)
-    "scout_guard": 1,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
-                            #   tank guards that flank instead of `defend`
+    "scout_guard": 0,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
+                            #   tank guards that flank instead of `defend` (off: eagle safer but fewer kills vs the bot)
 }
 TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.jsonc")
 
@@ -1742,7 +1744,7 @@ def scout_line(sc):
                      f"{', tập trung' if sc['home_focus'] else ', phân tán'}; đường "
                      + ", ".join(f"{SIDE_VI[k]} {v['cost']}" for k, v in sorted(h.items(), key=lambda kv: kv[1]['cost'])) + ")")
     if sc.get("attack_side"):
-        parts.append(f"đánh nhà địch rẻ nhất qua {SIDE_VI[sc['attack_side']]} ("
+        parts.append(f"từ chỗ xe ta đang đứng, đánh nhà địch rẻ nhất qua {SIDE_VI[sc['attack_side']]} ("
                      + ", ".join(f"{SIDE_VI[k]} {v['cost']}/{v['bricks']} gạch" for k, v in sorted(sc['attack'].items(), key=lambda kv: kv[1]['cost'])) + ")")
     return "trinh sát: " + " · ".join(parts)
 
@@ -1991,7 +1993,7 @@ class Adaptive(Strategy):
                     dec.job = f"{phase}:collect|{dec.job}"
                     out[tank.id] = dec
                     continue
-                role = "stage"
+                role = "hunt" if TUNE["armor_hunt"] and (phase == "armor" or phase.startswith("armor+")) else "stage"
             dec = self.run_role(role, game, tank, memory, ctx)
             dec.job = f"{phase}:{dec.job}"
             out[tank.id] = dec

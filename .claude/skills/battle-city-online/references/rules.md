@@ -207,6 +207,12 @@ Bị từ chối 3 lần liền → **lùi 1-2 ô theo hướng ngược ô bị
   có hàng rào → thêm `breaker`; xe ⭐3 trong giáp → `siege` (phá được thép); hết giáp → `[siege×3, defend]`;
   đại bàng địch ≤2 máu → tất cả `siege`; nhà ta ≤2 máu hoặc ≥2 xe địch sang sân ta → `[siege×2, defend×2]`;
   cuối trận (≤90s game) dẫn ≥1500 → `[defend×3, hunt]`; cuối trận đang thua → tất cả `siege`.
+  **Trinh sát bản đồ** (`bco.py scout CODE`; runner tự tính, lưu `scout.json`, tính lại mỗi 20 s): mỗi điểm hồi sinh địch tìm đường
+  rẻ nhất (đi + 3 mỗi lớp gạch phải bắn) tới một ô bắn được đại bàng ta và "bầu" cho hông của ô đó (trái / phải / chính diện);
+  in thêm hông rẻ nhất để ta đánh đại bàng địch (từ chỗ các xe ta đang đứng). `adaptive` dùng nó: vai giữ nhà (`defend`, `ambush`,
+  `guard_*`) giao cho xe gần chốt nhất (`scout_assign`); `scout_guard=1`: địch dồn về một hông → `guard_left`/`guard_right` thay `defend`.
+  Param `home=left|right|front|ambush|defend` ép vai xe giữ nhà ở các phase yên (`siege`, `armor`, `armor_end`).
+  Với bot Khó, gạch quanh nhà bị bắn vỡ ngay trong giáp nên "dồn một hông" thường chỉ đúng ở 20 s đầu.
 - **siege** (`defenders=1`), **rush**, **hunter** (`pair=true` để 2 xe một mục tiêu), **fortress** (`hunters=1`, `fire_bricks=1`),
   **collector** (`item_max_cost`, `fallback`), **balanced** (`roles=`).
 
@@ -236,6 +242,8 @@ tính năng còn nằm trong `tune.jsonc` (ghi chú dạng comment `//`, đọc 
 | `open_lane`, `open_lane_w` | Bắn mở làn: `hunt` được chọn chỗ bắn sau tối đa `open_lane` (3) lớp gạch khi xe địch đứng yên nấp (≥ `camp_s`) hoặc không còn làn sẵn tới xe địch nào; mỗi lớp từ lớp thứ 2 cộng `open_lane_w` (3) vào chi phí. Tới nơi bắn phá dần (`hunt_open`), không bao giờ bắn qua tường quanh nhà ta. 1 = tắt |
 | `watch`, `watch_depth`, `watch_range`, `watch_suppress` | Canh lối ra (mặc định 0 = tắt): không làn nào tới được xe địch đang nấp → tìm các ô nó bước ra được trong `watch_depth` (3) bước, tới chỗ có làn thông (≤ `watch_range` = 14 ô) nhìn dọc lối ra đó, ngắm chờ; xe địch đứng yên sát lối ra → bắn 1 viên dọc lối ra mỗi lần nạp đạn xong (chống ló ra bắn rồi lùi). 1 = chỉ xe địch đứng yên, 2 = mọi xe địch nấp. Với bot Khó không thấy lợi (1,62–1,88 so với 1,59–1,91) nên để tắt; thử bật `{"watch": 1}` khi đối thủ hay nấp rồi ló ra bắn |
 | `block_bullets` | 1 = bắn chặn đạn khi bị kẹt không né được (mặc định). 2 = bắn chặn cả khi còn né được nhưng né không kịp (xe 3 ô/s, đạn ~9 ô/s, trễ lệnh ~0,6 s: né chỉ kịp khi đạn còn ≥ 8 ô) — với `adaptive` tốt hơn (1,91–1,98 so với 1,77–1,79), với kế hoạch rush/hunt tệ hơn (1,58–1,68 so với 1,91–1,94). 0 = tắt |
+| `scout_assign` | 1 = `adaptive` giao vai giữ nhà cho xe gần chốt nhất theo đường đi (mặc định); 0 = theo số xe (xe 4). Mốc 100000 điểm: 1,89 so với 1,82 (ngang) |
+| `scout_guard`, `scout_margin` | 1 = trinh sát thấy ≥3/4 điểm hồi sinh địch dồn về một hông nhà ta (hông khác đắt hơn ≥ `scout_margin` = 6) → xe giữ nhà `guard_left`/`guard_right` thay `defend`. Mặc định 0: ép giữ hông trên 4 bản đồ như vậy thì nhà ta mất 0 máu so với 5, nhưng hạ/bị hạ 1,53 so với 1,60 và thua 1/16 vì điểm |
 | `race_close` | `adaptive`: một bên còn thiếu ≤ bấy nhiêu điểm để chạm `score_limit` (mặc định 3000) → `race_safe` (ta sắp thắng, dẫn ≥ `lead_margin`: 2 săn + 2 thủ, bớt mất xe) hoặc `race_lost` (địch sắp thắng, ta kém ≥ `lead_margin`: dồn hết vào vây). Với bot Khó: hạ/bị hạ 2,01 so với 1,83. 0 = tắt |
 | `duel_shots`, `duel_window_s`, `duel_avoid_s`, `duel_min_dist` | Chống đấu súng bế tắc: bắn một xe địch từ xa (≥ `duel_min_dist` = 8 ô) dọc một trục `duel_shots` (6) lần trong `duel_window_s` (8) giây mà nó vẫn sống (đạn đối đầu triệt tiêu) → `duel_avoid_s` (10) giây không bắn nó từ xa theo trục đó nữa, xe săn vòng sang trục vuông góc. Địch rời chỗ cũ hoặc lại gần thì bắn lại bình thường. Sửa lỗi log thật: xe săn đứng ở điểm hồi sinh bắn xuống cột dài 22 ô suốt 60 s. `duel_shots` = 0 để tắt |
 

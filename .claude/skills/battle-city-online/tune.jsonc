@@ -42,6 +42,12 @@
   // thử: adaptive 2,01 vs 1,83
   "race_close": 3000,
 
+  // Săn khi còn giáp (adaptive): xe nhặt đồ hết vật phẩm để nhặt thì đi săn, thay vì đi chiếm sẵn chỗ bắn đại bàng địch
+  // từ rất sớm (trận thường kết thúc bằng 20000 điểm khi giáp còn ~100 giây, chỗ đứng đó không dùng tới).
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: 2×8 trận: hạ/bị hạ 3,41 và 3,03 vs 2,33 và 2,66 · bị hạ 88-98 vs 113-123 · trận ngắn hơn ~10 s
+  "armor_hunt": 1,
+
   // Xe đang chạy mà việc cùng loại (chỉ đổi mục tiêu/chỗ) thì chờ ít nhất N giây mới gửi kế hoạch mới
   // (chống đứng yên vì bị dừng liên tục).
   // giá trị: giây, 0 = tắt
@@ -52,6 +58,17 @@
   // giá trị: tỉ lệ, 0 = tắt
   // thử: ngang (1,64 vs 1,63)
   "spot_keep_frac": 0.25,
+
+  // Trinh sát bản đồ (adaptive): vai giữ nhà giao cho xe gần chốt thủ nhất (đo theo đường đi), giữ nguyên trừ khi xe khác gần hơn hẳn.
+  // giá trị: 1 = bật, 0 = giao theo số xe (xe 4 thủ)
+  // thử: mốc 100000 điểm: ngang (1,89 vs 1,82; nhà ta mất 0 vs 1 máu)
+  "scout_assign": 1,
+
+  // Trinh sát bản đồ (adaptive): ≥3/4 điểm hồi sinh địch đi về cùng một hông nhà ta (hông khác xa hơn ≥ scout_margin)
+  // → xe giữ nhà dùng guard_left / guard_right thay defend. Gạch bị bắn vỡ thì trinh sát tính lại (mỗi 20 s).
+  // giá trị: 1 = bật, 0 = tắt
+  // thử: ép giữ hông trên 4 bản đồ địch dồn một hông: nhà ta mất 0 vs 5 máu, nhưng hạ/bị hạ 1,53 vs 1,60, thắng 15/16 vs 16/16
+  "scout_guard": 0,
 
   // adaptive: xe ở nhà dùng vai ambush (phục kích đường địch hay đi) thay cho defend.
   // giá trị: 1 = bật, 0 = tắt

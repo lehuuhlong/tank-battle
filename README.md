@@ -316,6 +316,16 @@ Hit-and-run — bắn xong dạt ra khỏi làn trong cùng lệnh (16 trận m�
 | `adaptive` | 16/16 · 1,87 | 16/16 · **2,10** |
 | `hunter` | 16/16 · 1,74 | 16/16 · **2,31** |
 
+Trinh sát bản đồ (`bco.py scout`, `adaptive` tự dùng). Mốc 100000 điểm để trận kéo qua hết giáp (mốc 20000 thì trận xong trong giáp,
+lúc chưa có xe giữ nhà); 16 trận mỗi ô:
+
+| Đo | Tắt | Bật |
+|---|---|---|
+| Xe giữ nhà = xe gần chốt nhất (`scout_assign`), 4 bản đồ trên | 1,82 · nhà mất 1 máu | 1,89 · nhà mất 0 máu |
+| Giữ hông địch dồn tới (`home=<hông>` so với `defend`), 4 bản đồ địch dồn một hông (`gen-219`, `gen-251`, `gen-258`, `gen-309`) | 16/16 · 1,60 · nhà mất 5 máu | 15/16 · 1,53 · nhà mất 0 máu |
+
+Hai lượt chạy cùng cấu hình `defend` cho 2,04 và 1,60: giữa các lượt đo, nhiễu tới ±0,4, nên chỉ so trong cùng một cặp chạy cùng lúc.
+
 Runner giữ một kết nối HTTP cho cả trận (keep-alive): mở kết nối TCP + TLS mới cho mỗi lệnh gọi làm một vòng (lấy state + gửi
 lệnh) dài hơn nhịp 0,5 s của server thật, log thật cho thấy xe chỉ ra quyết định mỗi ~1 s. `log.jsonl` có thêm `loop.period_ms`
 (khoảng cách giữa hai lần ra quyết định, ~500 là bắt kịp mọi nhịp), `loop.state_ms`, `loop.round`. Tắt: `BCO_KEEPALIVE=0`.
