@@ -92,7 +92,7 @@ nửa sân nhà, nhặt đồ gần đường, nhà còn 2 máu thì rút hết 
 | Căn cứ | `bases.yours` / `bases.opponent`: `x`, `y`, `alive`, `hp`, `invulnerable` (5 giây sau khi trúng), `steel_walls_s` (tường thép còn bao lâu: giáp, sau khi trúng, xẻng) |
 | Vật phẩm | `powerups[]`: `id`, `type` (`tank`, …), `x`, `y`, `expires_in_s` |
 | Nhịp lệnh | `round`, `next_round_in_s` |
-| Đạn đang bay | `bullets[]`: chỉ có `x`, `y` (**không có hướng bay**). Runner tự suy hướng: so với vị trí ở nhịp trước (đạn bay thẳng), hoặc đạn mới nằm ngay trước nòng xe nào thì bay theo hướng nòng xe đó (và biết là đạn ta hay đạn địch) |
+| Đạn đang bay | `bullets[]`: `x`, `y`, `direction`, `from` (`"opponent"` …), ví dụ `{"x":11.0,"y":35.5,"direction":"up","from":"opponent"}` (state thật, trận BNLP). Bản server cũ chỉ có `x`, `y`: khi thiếu hướng, runner tự suy (so với vị trí ở nhịp trước, hoặc đạn mới nằm ngay trước nòng xe nào thì bay theo hướng nòng xe đó) |
 | Khác | `npcs[]`, `note` |
 | Bản đồ | `map` (mảng 42 chuỗi) + `map_legend` |
 | Sự kiện mới | `events[]`: `seq`, `type`, `time_left_s`, … — đã thấy `order_completed` (`tank`, `order`, `reason`, `steps_left`), `powerup_spawned` (`id`, `powerup`, `x`, `y`), `match_finished` (`outcome`, `reason`, `your_score`, `opponent_score`) |
@@ -139,6 +139,7 @@ Trước khi từng xe làm việc của vai, runner chia việc **tối ưu cho
 
 ## Hồi sinh của địch
 - Runner nhớ **điểm hồi sinh** của từng xe địch: chỗ nó đứng khi trận bắt đầu, và chỗ nó hiện ra mỗi lần hồi sinh.
+  Đã thấy trên server thật: xe hồi sinh đúng chỗ xuất phát của nó (cùng số xe), và có `"shielded": true` trong lúc có khiên.
   State thật cho xe chết `{"tank", "alive": false, "lives", "respawns_in_s"}` → biết lúc nào nó quay lại.
 - Xe địch còn ≤ `ghost_s` (2,5 s) nữa là hồi sinh → coi như đã có một xe có khiên đứng ở điểm hồi sinh:
   đường đi của ta tránh các làn nó sẽ bắn ngay khi hiện ra; xe `hunt` có thể ra đón sẵn (`ghost_hunt`).
