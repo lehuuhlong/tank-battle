@@ -42,9 +42,17 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    - trường nào chưa tìm thấy thì đọc mục Tài liệu API trên trang Hướng dẫn của game và điền vào `state-schema.json` (`--write` tự ghi các trường đã dò được);
    - bản đồ có ký tự lạ thì thêm vào `legend`;
    - ghi lại bảng schema ở `references/rules.md` để lần sau không phải dò nữa.
-4. Dịch chiến thuật của người dùng thành `bco-data/CODE/plan.json` (mục 5). Người dùng không nêu chiến thuật thì dùng `adaptive`.
-5. Kiểm tra: `bco.py analyze bco-data/CODE/state-latest.json --side <bên> --strategy scripted --param plan=bco-data/CODE/plan.json`.
-6. Khởi động runner **tách nền**: `bco.py run CODE --strategy scripted --detach` (hoặc `--strategy adaptive`).
+4. Chọn cách chạy theo đúng bảng này (không tự chọn khác), và nói cho người dùng biết đã chọn cách nào:
+
+   | Người dùng nói | Cách chạy | plan.json |
+   |---|---|---|
+   | Không nêu chiến thuật | `--strategy adaptive` | không tạo |
+   | Chỉ nêu tên một chiến thuật có sẵn (`adaptive`, `siege`, `rush`, `hunter`, `fortress`, `collector`, `balanced`, `ambush`) | `--strategy <tên>` | không tạo |
+   | Giao việc cho từng xe, hoặc có điều kiện đổi vai ("xe 1-2 phá nhà, xe 3 săn", "khi nhà còn 2 máu thì…") | `--strategy scripted` | **tạo** (mục 5) |
+   | Tên chiến thuật có sẵn kèm thêm yêu cầu riêng | `--strategy scripted` | **tạo**: chép vai của chiến thuật đó rồi thêm yêu cầu |
+5. Kiểm tra: `bco.py analyze bco-data/CODE/state-latest.json --side <bên> --strategy scripted --param plan=bco-data/CODE/plan.json`
+   (không có plan.json: `--strategy <tên>`).
+6. Khởi động runner **tách nền**: `bco.py run CODE --strategy <scripted hoặc tên chiến thuật> --detach`.
    Lệnh trả về ngay; runner chạy thành tiến trình riêng, ghi log ở `bco-data/CODE/runner.log`.
    **Không bao giờ chạy `bco.py run` không có `--detach`**: lệnh Bash thường của Claude Code bị dừng sau ~2 phút, runner chết
    theo và xe đứng yên → thua. **Không tự ra lệnh từng xe bằng tay thay cho runner** (mỗi lần mất vài giây, bot phản ứng mỗi 0,1 giây).
