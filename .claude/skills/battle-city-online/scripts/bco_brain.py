@@ -29,7 +29,7 @@ TUNE = {
     "replan_s": 2.0,        # a moving tank gets a new plan for the same kind of job at most this often
     "spot_keep": 8,         # cost bonus for keeping last cycle's eagle firing spot (stops flip-flopping)
     "spot_keep_frac": 0.25, #   … or this fraction of its cost, whichever is larger (far spots: costs swing with enemy lanes)
-    "duel_shots": 0,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
+    "duel_shots": 6,        # >0: this many shot decisions at one enemy along one axis within duel_window_s
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
     "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
     "duel_min_dist": 8,     #   only shots from at least this far count (close duels still pay off)

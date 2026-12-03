@@ -273,8 +273,15 @@ So sánh trên 4 bản đồ cố định (`san-1`, `san-2`, `gen-11`, `gen-22`)
 | Trước khi có xử lý hồi sinh | 8/8 | 1,73 |
 | Có xử lý hồi sinh | 8/8 | 1,79 |
 | Như trên, xe ở nhà dùng `ambush` thay `defend` (`--param ambush_home=true`) | 8/8 | 1,58 |
-| Có xử lý hồi sinh + giãn nhịp gửi lại kế hoạch (`replan_s`, mặc định hiện nay) | 8/8 | 2,05–2,08 |
-| Như trên + chống đấu súng bế tắc (`duel_shots=6`) | 7/8 | 1,70 |
+| Có xử lý hồi sinh + giãn nhịp gửi lại kế hoạch (`replan_s`) | 8/8 | 2,05–2,08 |
+
+Cùng 4 bản đồ, mỗi bản đồ 4 trận (16 trận, nhiễu nhỏ hơn):
+
+| Phiên bản | Thắng | Hạ / bị hạ |
+|---|---|---|
+| Có `replan_s` | 14/16 | 1,63 |
+| + giữ chỗ bắn khi còn ở nửa sân ta (`spot_keep_frac`) | 15/16 | 1,64 |
+| + chống đấu súng bế tắc từ xa (`duel_shots`, mặc định hiện nay) | 15/16 | 1,68 |
 
 Bot Khó ít khi đánh thẳng vào nhà, nên xe phục kích thường đứng không; `ambush` hợp hơn khi đối thủ hay lao vào nhà ta.
 
