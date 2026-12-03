@@ -13,7 +13,7 @@
   // Bắn chặn đạn: bắn ngược theo làn viên đạn đang bay tới (2 viên gặp nhau thì triệt tiêu).
   // giá trị: 1 = khi bị kẹt không né được, 2 = cả khi né không kịp, 0 = tắt
   // thử: 1: rush/hunt 1,88 vs 1,63 · 2: adaptive 1,98 vs 1,79 nhưng rush/hunt 1,58-1,68 vs 1,91-1,94
-  "block_bullets": 1,
+  "block_bullets": 2,
 
   // Canh lối ra: xe địch nấp kín không làn nào tới được → đứng chỗ nhìn dọc lối nó sẽ bước ra, ngắm chờ;
   // nó đứng sát lối ra thì bắn dọc lối ra mỗi lần nạp đạn (chống ló ra bắn rồi lùi).
