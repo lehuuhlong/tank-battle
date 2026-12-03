@@ -117,7 +117,8 @@ Sự kiện `order_failed`: lý do **và ô bị chặn** nằm trong chuỗi `r
 | `siege` | Tìm vị trí bắn đại bàng (thẳng hàng, ≤2 lớp gạch, không thép, ở nửa sân địch), mỗi xe một vị trí cách nhau ≥4 ô. Tới nơi thì quay nòng chờ; chỉ bắn khi đại bàng không bất tử **và** đồng đội chưa bắn trong 5,6s. Đang giáp → như `stage`. |
 | `rush` | Như siege nhưng không xếp lượt; cũng bắn đại bàng khi tình cờ thẳng hàng. |
 | `stage` | Chiếm vị trí bắn đại bàng nhưng không bắn (dùng khi giáp). |
-| `hunt` | Tìm ô thẳng hàng với xe địch gần nhất (≤1 lớp gạch, cách ≥2 ô), đi tới rồi bắn. Bỏ qua xe có khiên. |
+| `hunt` | Tìm ô thẳng hàng với xe địch gần nhất (≤1 lớp gạch, cách ≥2 ô), đi tới rồi bắn. Bỏ qua xe có khiên, trừ xe sắp hết khiên hồi sinh (≤4 s) và xe sắp hồi sinh (xem "Hồi sinh của địch"): với các xe này thì đứng cách ≥5 ô, quay nòng chờ, khiên vừa hết là bắn. |
+| `ambush` | Phục kích: tìm các đường địch hay đi từ điểm hồi sinh sang nửa sân ta tới chỗ bắn được nhà ta, chọn chốt có che chắn nhìn dọc con đường đó (không đứng chắn giữa đường, không nhắm vào nhà ta), quay nòng chờ; địch vào làn là phản xạ bắn. Địch đã sát nhà thì ra chặn như `defend`. Chốt tính lại mỗi 10 s vì gạch bị bắn vỡ. |
 | `defend` | Chặn xe địch vào gần nhà (bán kính 14) trước; không có thì giữ chốt — các ô quanh nhà có tầm bắn rộng nhất, không nhắm vào nhà ta — quay nòng về phía địch gần nhất. |
 | `collect` | Đi nhặt vật phẩm gần nhất theo ưu tiên ⭐ > ⛏️/🛡️ > ⛑️, mỗi món một xe. |
 | `siege_left` / `siege_right` / `siege_side` / `siege_front` | Như `siege` nhưng chọn vị trí bắn ở hông trái / hông phải / hông gần nhất / chính diện (theo cột). Không có chỗ phù hợp thì lấy chỗ bất kỳ. |
@@ -136,10 +137,18 @@ Trước khi từng xe làm việc của vai, runner chia việc **tối ưu cho
 - các xe vây / chiếm chỗ (`siege*`, `rush`, `stage`) nhận các vị trí bắn đại bàng **khác nhau, cách nhau ≥ 4 ô**, tổng quãng đường
   nhỏ nhất, ưu tiên giữ chỗ cũ (không nhảy qua lại).
 
+## Hồi sinh của địch
+- Runner nhớ **điểm hồi sinh** của từng xe địch: chỗ nó đứng khi trận bắt đầu, và chỗ nó hiện ra mỗi lần hồi sinh.
+  State thật cho xe chết `{"tank", "alive": false, "lives", "respawns_in_s"}` → biết lúc nào nó quay lại.
+- Xe địch còn ≤ `ghost_s` (2,5 s) nữa là hồi sinh → coi như đã có một xe có khiên đứng ở điểm hồi sinh:
+  đường đi của ta tránh các làn nó sẽ bắn ngay khi hiện ra; xe `hunt` có thể ra đón sẵn (`ghost_hunt`).
+- Khiên hồi sinh: runner đo độ dài thật (mặc định 3 s, `spawn_shield_s` trong state-schema.json) và **bắn sao cho đạn tới đúng lúc khiên hết**
+  (`shield_fire`), thay vì chờ thấy hết khiên rồi mới bắn (trễ một nhịp). Khiên từ mũ ⛑️ thì không biết lúc hết → không bắn.
+
 ## Phản xạ (mọi vai, mỗi nhịp 0,5s, trước việc của vai)
 Mọi phát bắn vào xe địch đều **bỏ qua làn mà phía sau mục tiêu là đại bàng ta** (bắn trượt thì đạn bay tiếp vào nhà mình), và
 bắn **ít nhất 2 viên** (đạn hai bên gặp nhau thì triệt tiêu, viên sau mới quyết định).
-1. **Bắn ngay**: xe địch thẳng làn, không gạch, ≤18 ô (`fire_range`), không có khiên → huỷ việc, bắn.
+1. **Bắn ngay**: xe địch thẳng làn, không gạch, ≤18 ô (`fire_range`), không có khiên (hoặc khiên hồi sinh hết đúng lúc đạn tới) → huỷ việc, bắn.
 2. **Bắn đón**: xe địch đang chạy cắt ngang một làn của ta, ≤14 ô → bắn vào chỗ nó sẽ tới
    (vận tốc ước lượng từ các nhịp trước; `bullet_cells_per_s`, `reaction_latency_s` trong state-schema.json).
 3. **Né**: bị xe địch nhắm (thẳng làn, không vật chắn, nòng hướng vào ta hoặc ở gần ≤6 ô) mà chưa bắn được
@@ -206,6 +215,10 @@ khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `
 | `stage_before_s` | Còn bao nhiêu giây giáp thì đi chiếm chỗ bắn đại bàng |
 | `intercept_r` | Xe thủ chặn xe địch trong bán kính bao nhiêu ô quanh nhà |
 | `lead_range` | Tầm tối đa của bắn đón |
+| `ghost_s` | Xe địch còn bao nhiêu giây nữa hồi sinh thì coi như đã đứng ở điểm hồi sinh (âm = tắt) |
+| `ghost_hunt` | 1 = xe săn được ra đón sẵn ở điểm hồi sinh |
+| `shield_fire` | 1 = bắn canh lúc khiên hồi sinh hết |
+| `ambush_home` | 1 = `adaptive` cho xe ở nhà dùng vai `ambush` thay `defend` |
 
 ## Gợi ý điều chỉnh giữa trận (sửa plan.json hoặc control.json)
 - Địch dồn quân vây nhà ta → `fortress` hoặc `balanced` với `roles=siege,defend,defend,hunt`.

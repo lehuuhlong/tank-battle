@@ -78,6 +78,7 @@ def play(a, base, idx, quiet):
     room = req(base, "/web/rooms", tok, {"name": f"Đấu nhanh {idx}", "bot": a.bot, "config": cfg})
     code = room["code"]
     data = a.data or tempfile.mkdtemp(prefix="bco-quick-")
+    os.makedirs(data, exist_ok=True)
     env = dict(os.environ, BCO_TOKEN=tok, BCO_BASE_URL=base + "/api/v1", BCO_DATA_DIR=data, BCO_AGENT_MODEL="quick.py")
     cmd = [sys.executable, BCO, "run", code, "--strategy", a.strategy, "--quiet"]
     if a.plan:

@@ -86,6 +86,7 @@ Vai dùng được:
 - `defend`: chặn địch gần nhà hoặc giữ chốt.
 - `guard_front:N`: chốt trước nhà N ô.
 - `guard_left`, `guard_right`: giữ hông trái / phải của đại bàng ta (chặn xe địch đến từ phía đó, không có thì chốt trong làn hông).
+- `ambush`: phục kích trên con đường địch hay đi sang nhà ta (chốt có che chắn, nòng nhìn dọc đường), địch sát nhà thì ra chặn.
 - `collect`: nhặt vật phẩm.
 - `hold`: đứng yên.
 - Hậu tố `+collect`: ghé nhặt đồ gần đường rồi làm vai chính.

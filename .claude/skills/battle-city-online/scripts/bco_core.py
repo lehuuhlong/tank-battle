@@ -534,6 +534,7 @@ class Game:
     next_round_in_s: float = None    # real seconds until the next command round
     bullets: list = field(default_factory=list)  # [{"x", "y", "dir", "mine"}] bullets in flight
     items: list = field(default_factory=list)
+    enemy_dead: dict = field(default_factory=dict)   # dead enemy id -> real seconds until it respawns (None = unknown)
     my_base: tuple = None
     enemy_base: tuple = None
     enemy_base_open: bool = None     # from bases.opponent.invulnerable (None = unknown → use timers)
@@ -729,13 +730,18 @@ def normalize(state, my_side=None, schema=None):
 
     tf = {k: v for k, v in (schema.get("tank_fields") or {}).items() if v}
 
-    def parse_tanks(lst):
+    def parse_tanks(lst, dead=None):
         out = []
         for i, d in enumerate(lst or []):
             if not isinstance(d, dict):
                 continue
             pos = parse_pos(d, tf)
             if pos is None:
+                # real server: a dead tank is {"tank", "alive": false, "lives", "respawns_in_s"}
+                tid = pick(d, TANK_FIELDS["id"], tf.get("id"))
+                lives = pick(d, TANK_FIELDS["lives"], tf.get("lives"))
+                if dead is not None and tid is not None and not (isinstance(lives, (int, float)) and lives <= 0):
+                    dead[int(tid) if str(tid).isdigit() else tid] = parse_seconds(d.get("respawns_in_s", d.get("respawn_in")))
                 continue
             t = Tank(id=pick(d, TANK_FIELDS["id"], tf.get("id")) or (i + 1), x=pos[0], y=pos[1], raw=d)
             t.dir = parse_dir(pick(d, TANK_FIELDS["dir"], tf.get("dir")))
@@ -776,7 +782,9 @@ def normalize(state, my_side=None, schema=None):
             if mine or theirs:
                 my_raw, en_raw = mine, theirs
                 found.setdefault("my_tanks", "tanks[mine/side]")
-    my_tanks, enemy_tanks = parse_tanks(my_raw if isinstance(my_raw, list) else []), parse_tanks(en_raw if isinstance(en_raw, list) else [])
+    enemy_dead = {}
+    my_tanks = parse_tanks(my_raw if isinstance(my_raw, list) else [])
+    enemy_tanks = parse_tanks(en_raw if isinstance(en_raw, list) else [], enemy_dead)
     if not my_tanks and ents and ents["mine"]:
         my_tanks = [Tank(id=i, x=x, y=y) for i, x, y in sorted(ents["mine"])]
         found.setdefault("my_tanks", "map[1-4]")
@@ -869,7 +877,7 @@ def normalize(state, my_side=None, schema=None):
         round=state.get("round") if isinstance(state.get("round"), int) else None,
         next_round_in_s=parse_seconds(state.get("next_round_in_s")),
         bullets=parse_bullets(state.get("bullets"), my_side),
-        my_base=my_base, enemy_base=enemy_base, tank_size=s,
+        my_base=my_base, enemy_base=enemy_base, tank_size=s, enemy_dead=enemy_dead,
         enemy_base_open=base_open("enemy_base_info"), my_base_open=base_open("my_base_info"),
         enemy_half_bound=schema.get("enemy_half") or {"bottom_max_y": (H - s) // 2 - 1, "top_min_y": (H - s) // 2 + 1},
         schema=schema, found=found, warnings=warnings, raw=state,

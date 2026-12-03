@@ -100,6 +100,7 @@ Với mọi chiến thuật, runner luôn tự làm:
 - **Phản xạ mỗi nhịp 0,5 giây:** bắn ngay khi địch thẳng hàng, bắn đón khi địch sắp cắt ngang làn, né khi bị nhắm mà chưa bắn trả được.
 - **Cứu nhà:** xe địch nào có đường đạn tới đại bàng ta thì xe ta gần nhất bắn nó hoặc lao vào chắn làn.
 - **Tình huống khó:** tự tránh hàng rào đạn, tự đi vòng khi kẹt đường, phá gạch dưới vật phẩm để nhặt.
+- **Hồi sinh của địch:** nhớ điểm hồi sinh từng xe địch, tránh làn bắn ở đó lúc nó sắp hiện ra, bắn canh đúng lúc khiên hồi sinh hết.
 
 ### Chỉnh giữa trận
 Bấm **Esc**, gõ chỉ đạo mới, và luôn kết thúc bằng câu "Tiếp tục chơi tới hết trận". Trong lúc bạn gõ, xe vẫn đánh vì vòng điều khiển chạy nền.

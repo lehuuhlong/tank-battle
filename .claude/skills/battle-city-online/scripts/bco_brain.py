@@ -9,8 +9,8 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, direction_between, build_path, dijkstra, event_tank, event_type,
-                      find_rejections, overlaps, path_to_steps, trace)
+from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, Tank, direction_between, build_path, dijkstra, event_tank,
+                      event_type, find_rejections, overlaps, path_to_steps, trace)
 
 # Tunable numbers (defaults found by benchmarking on the practice server). Override for experiments with
 # the BCO_TUNE env var, e.g. BCO_TUNE='{"danger_w": 6}'.
@@ -22,6 +22,10 @@ TUNE = {
     "stage_before_s": 25,   # armor seconds left when attackers move to their eagle firing spots
     "intercept_r": 14,      # defenders intercept enemies this close (Manhattan) to our eagle
     "lead_range": 14,       # max distance for lead shots
+    "ghost_s": 2.5,         # a dead enemy respawning within this many s is planned as a shielded tank at its spawn
+    "ghost_hunt": 1,        # hunters may pre-position on a respawning enemy's spawn point
+    "shield_fire": 1,       # fire at a shielded enemy if its (known) spawn shield is gone when the bullet arrives
+    "ambush_home": 0,       # adaptive: the home tank plays `ambush` instead of `defend`
 }
 try:
     TUNE.update(json.loads(os.environ.get("BCO_TUNE") or "{}"))
@@ -300,12 +304,38 @@ def own_eagle_in_line(game, pos, d, pierce=False):
     return hit["kind"] == "my_base" and hit["bricks"] <= 2
 
 
+def is_ghost(e):
+    return isinstance(e.raw, dict) and e.raw.get("ghost")
+
+
+def shield_left(game, memory, e):
+    """Seconds until `e` can be hurt: 0 = no shield, None = shielded with unknown end (helmet ...)."""
+    if not e.shield:
+        return 0.0
+    end = (memory.get("shield_end") or {}).get(e.id)
+    return None if end is None else max(0.0, end - game.now)
+
+
+def hittable(game, memory, e, dist):
+    """A bullet fired now at `e` (dist cells away) can hurt it: no shield, or its spawn shield ends
+    before the bullet arrives (fire at the moment it drops instead of a round late). Never at ghosts."""
+    if is_ghost(e):
+        return False
+    left = shield_left(game, memory, e)
+    if left == 0.0:
+        return True
+    if left is None or not TUNE["shield_fire"]:
+        return False
+    bs = float(game.schema.get("bullet_cells_per_s", 8.0))
+    return left + 0.1 <= memory.get("effect_in", 0.3) + max(0, dist - 1) / bs
+
+
 def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_base=True):
     """Shoot an enemy tank (or the enemy eagle when it counts) already in a straight lane."""
     best = None
     for d in DIRS:
         hit = shot_at(game, tank, d, max_range)
-        if hit["kind"] == "enemy" and hit["bricks"] <= max_bricks and not hit["obj"].shield \
+        if hit["kind"] == "enemy" and hit["bricks"] <= max_bricks and hittable(game, memory, hit["obj"], hit["dist"]) \
                 and not own_eagle_in_line(game, tank.pos, d, star3(tank)):
             score = 100 - hit["dist"]
             if best is None or score > best[0]:
@@ -349,7 +379,27 @@ def predict_game(game, memory, horizon):
             moved.append(dataclasses.replace(e, x=x, y=y))
         else:
             moved.append(e)
+    ghosts = ghost_tanks(game, memory)
+    if ghosts:
+        return dataclasses.replace(game, enemy_tanks=moved + ghosts)
     return dataclasses.replace(game, enemy_tanks=moved) if changed else game
+
+
+def ghost_tanks(game, memory):
+    """Dead enemies about to respawn (≤ ghost_s), as shielded tanks on their known spawn point: our
+    tanks keep out of the lanes it will shoot along the moment it appears, hunters can wait for it."""
+    spawns, at = memory.get("spawns") or {}, memory.get("respawn_at") or {}
+    out, ends = [], memory.setdefault("shield_end", {})
+    shield_s = memory.get("spawn_shield_s", float(game.schema.get("spawn_shield_s", 3.0)))
+    alive = {e.id for e in game.enemy_tanks}
+    for eid, t in at.items():
+        if eid in spawns and eid not in alive and t - game.now <= TUNE["ghost_s"]:
+            x, y = spawns[eid]
+            if any(overlaps(x, y, o.x, o.y, game.tank_size) for o in game.my_tanks + game.enemy_tanks):
+                continue
+            out.append(Tank(id=eid, x=x, y=y, shield=True, raw={"ghost": True}))
+            ends[eid] = t + shield_s
+    return out
 
 
 def can_fire(game, tank, memory):
@@ -371,7 +421,7 @@ def lead_fire(game, tank, memory, max_range=None):
     s = game.tank_size
     for e in game.alive_tanks(False):
         v = vel.get(e.id)
-        if e.shield or not v or abs(v[0]) + abs(v[1]) < 0.8:
+        if (e.shield and not hittable(game, memory, e, 8)) or not v or abs(v[0]) + abs(v[1]) < 0.8:
             continue
         for d in DIRS:
             dx, dy = DELTA[d]
@@ -431,6 +481,8 @@ def threats_to(game, tank, rng=16):
             lane = (lambda x, y, bx=bx: x - 0.5 <= bx <= x + s - 0.5) if dy else (lambda x, y, by=by: y - 0.5 <= by <= y + s - 0.5)
             out.append((max(0.0, dist), _Src("đạn"), b["dir"], lane))
     for e in game.alive_tanks(False):
+        if is_ghost(e):
+            continue   # not there yet: path penalties keep us out of its lanes, no dodging needed
         if abs(e.x - tank.x) < s:
             d = "down" if tank.y > e.y else "up"
             dist = abs(tank.y - e.y)
@@ -643,7 +695,7 @@ def stage(game, tank, memory, taken=None, prefer=None, forced=None):
 def hunt(game, tank, memory, target=None):
     """Săn xe: pick the enemy whose nearest firing spot is cheapest to reach (real path cost, not
     straight-line distance), go there and fire 2+ bullets on arrival."""
-    enemies = [e for e in game.alive_tanks(False) if not e.shield] or game.alive_tanks(False)
+    enemies = huntable(game, memory)
     if not enemies:
         return None
     candidates = [target] if target else sorted(enemies, key=lambda e: abs(e.x - tank.x) + abs(e.y - tank.y))[:3]
@@ -651,7 +703,8 @@ def hunt(game, tank, memory, target=None):
     for e in candidates:
         axis = fence_post(memory, e)  # fence post faces along its row → come at it along its column
         only = {"row": "col", "col": "row"}.get(axis)
-        spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=1, min_dist=2, only_axis=only)
+        spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=1,
+                                   min_dist=5 if e.shield else 2, only_axis=only)
         if spots:
             # weaker targets first: fewer lives left is a sooner win for the "all lives lost" condition too
             score = spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0)
@@ -662,10 +715,29 @@ def hunt(game, tank, memory, target=None):
     _, target, (_, spot, d, bricks), prev = best
     count = bricks + 2
     if tank.pos == spot:
+        if not hittable(game, memory, target, abs(spot[0] - target.x) + abs(spot[1] - target.y)):
+            # shielded (or not spawned yet): aim and wait; reflex fires the moment the shield is gone
+            return Decision(job=f"hunt_wait:{target.id}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}],
+                            note=f"chờ xe địch {target.id} hết khiên")
         return Decision(job=f"hunt_fire:{target.id}", steps=[fire_step(d, count)], urgent=True)
     # target moves: label by target + coarse area so we re-plan when it relocates
     return go_to(game, tank, spot, prev, f"hunt:{target.id}@{target.x // 6},{target.y // 6}",
                  max_steps=3, then=fire_step(d, count))
+
+
+def huntable(game, memory):
+    """Hunt targets: unshielded enemies; plus shielded ones whose spawn shield ends within 4 s and
+    respawning ghosts (ghost_hunt). Fall back to every live enemy."""
+    alive = game.alive_tanks(False)
+    out = []
+    for e in alive:
+        left = shield_left(game, memory, e)
+        if is_ghost(e):
+            if TUNE["ghost_hunt"]:
+                out.append(e)
+        elif left == 0.0 or (left is not None and left <= 4.0):
+            out.append(e)
+    return out or [e for e in alive if not is_ghost(e)]
 
 
 def break_fence(game, tank, memory, taken_posts=None):
@@ -868,10 +940,10 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
     tanks = {t.id: t for t in game.alive_tanks(True)}
     base = {tid: (r or "").removesuffix("+collect").split(":")[0] for tid, r in roles.items()}
     hunters = [tid for tid, b in base.items() if b == "hunt" and tid in tanks]
-    enemies = [e for e in game.alive_tanks(False) if not e.shield] or game.alive_tanks(False)
+    enemies = huntable(game, memory)
     if hunters and enemies:
         def hcost(tid, e):
-            spots, _ = firing_spots(game, tanks[tid], e.pos, "enemy", memory, max_bricks=1, min_dist=2,
+            spots, _ = firing_spots(game, tanks[tid], e.pos, "enemy", memory, max_bricks=1, min_dist=5 if e.shield else 2,
                                     only_axis={"row": "col", "col": "row"}.get(fence_post(memory, e)))
             return spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0) if spots else None
         cap = max(hunt_cap or 1, -(-len(hunters) // len(enemies)))
@@ -1006,6 +1078,119 @@ def guard_front(game, tank, memory, n=3):
     return dec
 
 
+def eagle_attack_anchors(game, max_bricks=2):
+    """Anchors in OUR half from which an enemy could shoot our eagle (≤ max_bricks brick layers)."""
+    s, (bx, by), out = game.tank_size, game.my_base, []
+    ents = [("my_base", game.my_base, None)]
+    cand = {(x, y) for x in range(bx - s + 1, bx + s) for y in range(game.grid.H - s + 1)}
+    cand |= {(x, y) for y in range(by - s + 1, by + s) for x in range(game.grid.W - s + 1)}
+    for (x, y) in cand:
+        if not game.in_my_half(y) or overlaps(x, y, bx, by, s) or game.grid.enter_cost(x, y, s) is None:
+            continue
+        d = direction_between((x, y), game.my_base, s)
+        if d:
+            hit = trace(game.grid, (x, y), d, s, ents, True)   # armor steel turns back to brick later
+            if hit["kind"] == "my_base" and hit["bricks"] <= max_bricks and hit["dist"] >= 2:
+                out.append((x, y))
+    return out
+
+
+def route_heat(game, memory):
+    """How often each anchor lies on the cheapest routes from the enemy spawns to the spots where they
+    could shoot our eagle (only the part in our half counts: that is where they can be ambushed)."""
+    s = game.tank_size
+    known = {**(memory.get("first_seen") or {}), **(memory.get("spawns") or {})}
+    sources = list(known.values()) or [e.pos for e in game.enemy_tanks if not is_ghost(e)]
+    goals = eagle_attack_anchors(game)
+    heat = collections.Counter()
+    for src in sources[:4]:
+        dist, prev = dijkstra(game.grid, tuple(src), s)
+        for rank, (_, g) in enumerate(sorted((dist[g], g) for g in goals if g in dist)[:8]):
+            for a in build_path(prev, tuple(src), g) or []:
+                if game.in_my_half(a[1]):
+                    heat[a] += 1.0 / (1 + 0.5 * rank)
+    return heat
+
+
+def ambush_posts(game, memory, n=4, refresh_s=10.0):
+    """Phục kích: anchors in our half whose clear lane (no brick/steel) looks down the most route heat,
+    with cover on the other sides, never aiming at our own eagle. [(post, dir)], refreshed every 10 s
+    (bricks get shot away)."""
+    cache = memory.get("_ambush")
+    if cache and game.now - cache[0] < refresh_s:
+        return cache[1]
+    s, g = game.tank_size, game.grid
+    heat = route_heat(game, memory)
+    if not heat:
+        memory["_ambush"] = (game.now, [])
+        return []
+    bx, by = game.my_base
+
+    def lane(x, y, d, rng=16):
+        """Anchors a bullet from (x, y) towards d sweeps before the first brick/steel, with their step."""
+        dx, dy = DELTA[d]
+        for k in range(1, rng + 1):
+            ax, ay = x + dx * k, y + dy * k
+            cells = g.footprint(ax, ay, s)
+            if any(c in ("steel", "brick", "wall", "item_cell") for c in cells):
+                return
+            for off in range(-s + 1, s):
+                yield (ax + off, ay) if dy else (ax, ay + off), k
+
+    cands = []
+    for y in range(g.H - s + 1):
+        if not game.in_my_half(y):
+            continue
+        for x in range(g.W - s + 1):
+            ec = g.enter_cost(x, y, s)
+            if ec is None or ec[1] or overlaps(x, y, bx, by, s + 1):
+                continue
+            if heat.get((x, y), 0) >= 2:
+                continue  # standing in the main road: it bumps into us instead of walking into our lane
+            sees = {}
+            for d in DIRS:
+                v = sum(heat.get(a, 0) for a, k in lane(x, y, d) if k >= 2)
+                sees[d] = v
+            d = max(sees, key=sees.get)
+            if sees[d] < 3 or own_eagle_in_line(game, (x, y), d):
+                continue
+            exposed = sum(1 for dd in DIRS if dd != d and sum(1 for _ in lane(x, y, dd, 8)) >= 8 * (2 * s - 1))
+            md = abs(x - bx) + abs(y - by)
+            cands.append((sees[d] - 2.5 * exposed - 0.15 * max(0, md - 10), (x, y), d))
+    cands.sort(reverse=True)
+    posts = []
+    for sc, p, d in cands:
+        if all(abs(p[0] - q[0]) + abs(p[1] - q[1]) >= 6 for q, _ in posts):
+            posts.append((p, d))
+        if len(posts) >= n:
+            break
+    memory["_ambush"] = (game.now, posts)
+    return posts
+
+
+def ambush(game, tank, memory, taken=None, claimed=None):
+    """Vai phục kích: wait at a post looking down an enemy route into our half (reflexes fire the moment
+    an enemy enters the lane); an enemy already close to our eagle is intercepted like `defend`."""
+    taken = taken if taken is not None else set()
+    posts = [(p, d) for p, d in ambush_posts(game, memory) if p not in taken]
+    if not posts:
+        return defend(game, tank, memory, claimed=claimed)
+    dist, _ = paths_from(game, tank, memory)
+    opts = sorted((dist.get(p, 1e9) - 4 * (len(posts) - i), (p, d)) for i, (p, d) in enumerate(posts))
+    _, (post, d) = sticky(memory, ("ambush_post", tank.id), [(c, pd) for c, pd in opts])
+    taken.add(post)
+    dec = defend(game, tank, memory, post=post, claimed=claimed)
+    if dec and dec.job.startswith("intercept"):
+        dec.job, dec.note = "ambush:" + dec.job, "phục kích: chặn xe địch gần nhà"
+        return dec
+    if tank.pos == post:
+        if tank.dir != d:
+            return Decision(job=f"ambush_aim:{post}:{d}", steps=[{"do": "turn", "direction": d}], note="phục kích")
+        return hold(f"ambush:{post}:{d}", "phục kích")
+    _, prev = paths_from(game, tank, memory)
+    return go_to(game, tank, post, prev, f"ambush_go:{post}", then={"do": "turn", "direction": d}) or dec
+
+
 def collect(game, tank, memory, max_cost=30, kinds=None, claimed=None):
     claimed = claimed if claimed is not None else set()
     if not game.items:
@@ -1077,6 +1262,7 @@ ROLE_HELP = {
     "guard_front:N": "đứng chốt trước căn cứ ta N ô (mặc định 3), nòng hướng về phía địch, địch lao về thì ra chặn",
     "guard_left": "giữ hông trái đại bàng ta: chặn xe địch đến từ bên trái, không có thì đứng chốt trong làn hông trái, nòng hướng ra ngoài",
     "guard_right": "giữ hông phải đại bàng ta (như guard_left, bên phải)",
+    "ambush": "phục kích: tìm đường địch hay đi sang nửa sân ta (từ điểm hồi sinh tới chỗ bắn được nhà ta), đứng chốt có che chắn nhìn dọc con đường đó, địch vào làn là bắn; địch đã sát nhà thì ra chặn như defend",
     "collect": "nhặt vật phẩm (⭐ trước)",
     "hold": "đứng yên (vẫn bắn cơ hội)",
     "<vai>+collect": "ghé nhặt vật phẩm gần đường (chi phí ≤ 15) rồi làm <vai>",
@@ -1174,11 +1360,13 @@ def run_role(role, game, tank, memory, ctx, free_fire=True, fire_bricks=0, item_
         dec = guard_side(game, tank, memory, name.split("_")[1], ctx.setdefault("claimed_enemies", set()))
     elif name == "guard_front":
         dec = guard_front(game, tank, memory, n=int(arg or 3))
+    elif name == "ambush":
+        dec = ambush(game, tank, memory, ctx.setdefault("ambush_taken", set()), ctx.setdefault("claimed_enemies", set()))
     elif name == "collect":
         dec = collect(game, tank, memory, max_cost=item_max_cost, claimed=ctx["claimed"])
     elif name == "hold":
         dec = hold()
-    if dec is None and name not in ("hunt", "hold", "guard_front", "defend", "guard_left", "guard_right"):
+    if dec is None and name not in ("hunt", "hold", "guard_front", "defend", "guard_left", "guard_right", "ambush"):
         dec = hunt(game, tank, memory)
     if dec is not None:
         dec.note = dec.note or role
@@ -1196,7 +1384,8 @@ class Adaptive(Strategy):
                "hết giáp → vây đại bàng có xếp lượt; căn cứ ta yếu/địch tràn sang → thêm thủ; "
                "đại bàng địch sắp vỡ hoặc đang thua gần hết giờ → dồn hết vào vây; dẫn điểm gần hết giờ → co về thủ.")
     params_help = {"lead_margin": "dẫn bao nhiêu điểm thì co về thủ khi gần hết giờ (mặc định 1500)",
-                   "endgame_s": "giây game còn lại coi là cuối trận (mặc định 90)"}
+                   "endgame_s": "giây game còn lại coi là cuối trận (mặc định 90)",
+                   "ambush_home": "true = xe ở nhà dùng vai ambush (phục kích đường địch) thay cho defend"}
 
     def phase(self, game, memory):
         n = max(1, len(game.alive_tanks(True)))
@@ -1236,6 +1425,8 @@ class Adaptive(Strategy):
 
     def decide(self, game, memory):
         phase, roles = self.phase(game, memory)
+        if self.p("ambush_home", bool(TUNE["ambush_home"])) and phase in ("siege", "armor", "armor_end"):
+            roles = ["ambush" if r == "defend" else r for r in roles]
         fences = memory.get("fences") or []
         if fences and phase not in ("finish_eagle", "protect_lead"):
             # a fence holds 2 enemy tanks: send 1 breaker per fence (max 2), taken from attack/hunt roles
@@ -1541,6 +1732,31 @@ class Commander:
                 vel[e.id] = (0.6 * vx + 0.4 * ox, 0.6 * vy + 0.4 * oy)
         self.memory["enemy_vel"] = vel
 
+    def track_spawns(self, game):
+        """Learn each enemy's spawn point (where it first appears after being dead, or at the match start)
+        and when it respawns; time its spawn shield (measured, default spawn_shield_s)."""
+        m = self.memory
+        spawns, ends, born = m.setdefault("spawns", {}), m.setdefault("shield_end", {}), m.setdefault("_born", {})
+        was_dead = m.get("_was_dead", set())
+        shield_s = m.get("spawn_shield_s", float(game.schema.get("spawn_shield_s", 3.0)))
+        start = self.prev is None and (all(e.shield for e in game.enemy_tanks)
+                                       or (game.armor_left is not None and game.armor_left >= 170))
+        for e in game.enemy_tanks:
+            if e.id in was_dead:
+                spawns[e.id], born[e.id] = e.pos, game.now
+                ends[e.id] = game.now + shield_s
+            elif start and e.id not in spawns:
+                spawns[e.id] = e.pos
+            if not e.shield:
+                ends.pop(e.id, None)
+                t0 = born.pop(e.id, None)
+                if t0 is not None and 0.5 <= game.now - t0 <= 12:   # measured spawn-shield length
+                    m["spawn_shield_s"] = round(0.5 * shield_s + 0.5 * (game.now - t0), 2)
+        if self.prev is None:   # where they stand when we first look (spawns, unless we joined mid-match)
+            m.setdefault("first_seen", {e.id: e.pos for e in game.enemy_tanks})
+        m["_was_dead"] = set(game.enemy_dead)
+        m["respawn_at"] = {i: game.now + v for i, v in game.enemy_dead.items() if v is not None}
+
     def remember_terrain(self, game):
         """Power-ups (P) hide the cell below them. Fill those cells with the terrain we saw there in
         earlier cycles (usually brick → the path uses move_fire); record every visible cell."""
@@ -1558,6 +1774,7 @@ class Commander:
         infer_bullets(game, self.prev)
         self.memory["fences"] = detect_fences(game, self.memory)
         self.track_enemies(game)
+        self.track_spawns(game)
         self.memory["fire_gap"] = self.min_fire_gap
         prev = self.prev
         if prev and prev.my_base_hp is not None and game.my_base_hp is not None and game.my_base_hp < prev.my_base_hp:
