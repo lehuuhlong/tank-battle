@@ -33,7 +33,7 @@ TUNE = {
     "duel_window_s": 8.0,   #   without killing it = head-on bullets cancel: stop the duel, flank it
     "duel_avoid_s": 10.0,   #   for this many seconds (duel_shots 0 = off)
     "duel_min_dist": 8,
-    "crossfire": 1,         # 2 hunters on a parked / stalemated enemy, firing from different directions
+    "crossfire": 1,         # 2 hunters on a stalemated enemy (2 = also any parked one), firing from different directions
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
@@ -1003,7 +1003,8 @@ def crossfire(game, memory, hunters, enemies, tanks, ctx):
     Put a second hunter on it, firing from another direction: it can face only one of them."""
     tgt, avoid = ctx["hunt_target"], ctx.setdefault("hunt_avoid", {})
     dist = lambda tid, e: abs(tanks[tid].x - e.x) + abs(tanks[tid].y - e.y)
-    hard = lambda e: e is not None and not e.shield and (is_parked(game, memory, e) or stalemate_axis(game, memory, e))
+    hard = lambda e: e is not None and not e.shield and (stalemate_axis(game, memory, e)
+                                                         or (TUNE["crossfire"] >= 2 and is_parked(game, memory, e)))
     for e in sorted((e for e in enemies if hard(e)), key=lambda e: min(dist(t, e) for t in hunters)):
         on = sorted((tid for tid in hunters if tgt.get(tid) is e and tid not in avoid), key=lambda tid: dist(tid, e))
         free = [tid for tid in hunters if tid not in on and tid not in avoid and not hard(tgt.get(tid))]
