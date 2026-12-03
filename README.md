@@ -10,7 +10,7 @@ Có sẵn tìm đường cho xe 2×2, phản xạ (bắn ngay, bắn đón, né 
   SKILL.md                                      quy trình cho agent
   references/rules.md                           luật, API, vai và chiến thuật
   references/state-schema.json                  ánh xạ các trường của state (điền ở trận đầu)
-  scripts/bco.py                                CLI: info, rules, state, probe, analyze, run, watch, plan, order, stop
+  scripts/bco.py                                CLI: info, rules, scout, state, probe, analyze, run, watch, plan, order, stop
   scripts/bco_core.py                           HTTP client, bản đồ, tìm đường, đường đạn, chuẩn hoá state
   scripts/bco_brain.py                          tactics, các chiến thuật, runner gửi lệnh
 server/                                         server luyện tập tự dựng (xem mục cuối)
@@ -223,6 +223,7 @@ python server\quick.py
 | Trận ngắn | `--minutes 3` (giây đồng hồ game) |
 | Chiến thuật khác | `--strategy hunter`, hoặc `--plan plan.json` (dùng `scripted`) |
 | Nhiều trận + tổng kết | `--games 4 --parallel` |
+| Trận dài (phải phá nhà hoặc hết giờ) | `--score 100000` (mặc định mốc 20000: với bot Khó trận thường xong ngay trong giáp) |
 | Bản đồ cố định | `--map san-1`, `--map gen-42` |
 | Xem trận trên trình duyệt | `--open` (nhập tên bất kỳ để vào) |
 

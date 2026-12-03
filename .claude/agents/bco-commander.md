@@ -11,7 +11,8 @@ Sau đó làm đúng 8 mục trong file đó. Mọi thao tác đều qua `python
 Những điểm bắt buộc:
 1. **Chơi tới khi trận kết thúc.** Không dừng giữa trận, không hỏi lại người dùng. Mỗi vòng nghĩ 1-2 câu và in 1 dòng.
 2. Gọi `bco.py info CODE` ngay lập tức để nút Sẵn sàng bật được, rồi gọi `bco.py rules CODE`. Luật của trận được ưu tiên hơn mọi tài liệu khác.
-3. Chọn cách chạy theo bảng ở mục 3 bước 4 của SKILL.md: không nêu chiến thuật → `adaptive`, không tạo plan.json;
+   Sau đó gọi `bco.py scout CODE` (trinh sát bản đồ) và báo người dùng dòng `trinh sát:`; `adaptive` tự dùng kết quả này.
+3. Chọn cách chạy theo bảng ở mục 3 bước 5 của SKILL.md: không nêu chiến thuật → `adaptive`, không tạo plan.json;
    chỉ nêu tên chiến thuật có sẵn → `--strategy <tên>`, không tạo plan.json; giao việc từng xe hoặc có điều kiện
    hoặc có yêu cầu riêng → dịch thành `bco-data/CODE/plan.json` và chạy `scripted`. Báo người dùng đã chọn cách nào.
 4. Chạy `bco.py run CODE --strategy <scripted hoặc tên chiến thuật> --detach`: runner tách thành tiến trình nền, lệnh trả về ngay. Sau đó gọi lặp `bco.py watch CODE --seconds 25 --ensure` tới khi nó trả mã thoát 3; `--ensure` tự khởi động lại runner nếu nó chết. Không chạy runner không có `--detach`, không tự ra lệnh từng xe thay runner.

@@ -8,6 +8,7 @@
   bco.py probe FILE --side S [--write]  dò tên trường state + thống kê bản đồ
   bco.py analyze FILE --side S [--strategy N]... [--param k=v]   bản đồ + quyết định của chiến thuật
   bco.py strategies                     danh sách chiến thuật + vai
+  bco.py scout CODE | --file F          trinh sát bản đồ: địch sẽ đánh nhà ta từ hông nào, ta đánh hông nào (adaptive dùng)
   bco.py run [CODE] [--strategy N | --plan F] ...                 vòng chơi tự động (chạy nền)
   bco.py watch CODE [--seconds 25]      chờ + tóm tắt; mã thoát 3 = trận kết thúc, 4 = runner chết
   bco.py plan CODE 1:stop 1:move:up:4 2:fire:left:3               lệnh tay nhiều xe (TANK:DO[:DIR[:N]])
@@ -25,7 +26,7 @@ import time
 from bco_core import (SCHEMA_PATH, ApiError, Client, find_map_rows, find_rejections, load_schema,
                       normalize, detect_side, render)
 from bco_brain import (ROLE_HELP, STRATEGIES, TUNE, TUNE_FILE, Commander, apply_tune, read_jsonc, decide_all, defense_posts,
-                       get_strategy, summary_line, tune_values)
+                       get_strategy, home_cost, scout, scout_line, summary_line, tune_values)
 
 DATA_DIR = os.environ.get("BCO_DATA_DIR", os.path.join(os.getcwd(), "bco-data"))
 
@@ -219,6 +220,40 @@ def cmd_analyze(a):
             print(f"  T{tid}: {d.job:45s} {steps or '(giữ nguyên)'}{'  [GẤP]' if d.urgent else ''}")
 
 
+def scout_json(sc):
+    return {k: v for k, v in sc.items() if k not in ("t", "routes")} | {"line": scout_line(sc)}
+
+
+def cmd_scout(a):
+    """Map scout (the same one adaptive uses each match): print it, draw the predicted enemy routes,
+    save bco-data/CODE/scout.json."""
+    if a.file:
+        raw, side = load_json(a.file), a.side
+    else:
+        c = Client()
+        code = resolve_code(c, a.code)
+        raw, side = c.state(code), a.side or cached_side(code)
+        save_json(os.path.join(match_dir(code), "state-latest.json"), raw)
+    g = normalize(raw, side)
+    memory = {}
+    sc = scout(g, memory)
+    ov = {p: "r" for p in sc["routes"]}
+    ov.update({t.pos: str(t.id)[-1] for t in g.my_tanks})
+    ov.update({e.pos: "e" for e in g.enemy_tanks})
+    ov.update({tuple(p): "s" for p in sc["sources"] if tuple(p) not in ov})
+    ov.update({g.my_base: "B", g.enemy_base: "X"})
+    print(render(g.grid, ov))
+    print("1-4 xe ta · e xe địch · s điểm xuất phát của địch · r đường địch dự đoán tới chỗ bắn nhà ta · B nhà ta · X nhà địch\n")
+    print(scout_line(sc))
+    print("xe gần nhà (đường tới chốt thủ): " + ", ".join(f"T{t.id} {home_cost(g, t, memory, 'defend'):.0f}" for t in sorted(g.alive_tanks(True), key=lambda t: str(t.id))))
+    strat = get_strategy("adaptive")
+    decisions = decide_all(strat, g, memory)
+    print(f"adaptive lúc này (phase={memory.get('adaptive_phase')}): "
+          + " | ".join(f"T{k}:{d.job.split('|')[0]}" for k, d in sorted(decisions.items(), key=lambda kv: str(kv[0]))))
+    if not a.file:
+        print(f"# đã lưu {save_json(os.path.join(match_dir(code), 'scout.json'), scout_json(sc))}")
+
+
 def cmd_strategies(a):
     for name, cls in sorted(STRATEGIES.items()):
         print(f"■ {name}: {cls.summary}")
@@ -402,7 +437,7 @@ def cmd_run(a):
     lat_est, tick_est, last_round, margin = None, None, None, a.round_margin   # round sync (see --sync)
     # time limits: --max-wait-minutes before the match goes live, --max-minutes from then on
     deadline = time.time() + a.max_wait_minutes * 60
-    live_seen, last_t0 = False, None
+    live_seen, last_t0, last_scout = False, None, None
     while time.time() < deadline:
         t0 = time.time()
         if os.path.exists(control) and os.path.getmtime(control) != ctl_mtime:  # hot reload
@@ -478,6 +513,11 @@ def cmd_run(a):
                           "keepalive": client.keepalive}
         last_t0 = t0
         report, rejected = cmd.step(game)
+        sc = cmd.memory.get("_scout")
+        if sc and (sc["home_side"], sc["home_focus"], sc["attack_side"]) != last_scout:
+            last_scout = (sc["home_side"], sc["home_focus"], sc["attack_side"])
+            save_json(os.path.join(mdir, "scout.json"), scout_json(sc))
+            print("# " + scout_line(sc), flush=True)
         if not a.quiet:
             print(summary_line(game, report, rejected, cmd.memory), flush=True)
         if a.once:
@@ -644,6 +684,10 @@ def cmd_watch(a):
               f"{'phase=' + r['phase'] if r.get('phase') else ''} chiến thuật={r['strategy']} · {len(recs)} nhịp/{a.seconds:.0f}s")
         print("  xe ta:", r["tanks"], " địch:", r["enemies"])
         print("  việc:", jobs)
+        try:
+            print("  " + load_json(os.path.join(d, "scout.json"))["line"])
+        except (OSError, json.JSONDecodeError, KeyError):
+            pass
         for w in sorted(set(r.get("warnings") or [])):
             print("  ! cảnh báo:", w)
     for x in dict.fromkeys(alerts):
@@ -682,6 +726,9 @@ def main():
     p.add_argument("--strategy", action="append"); p.add_argument("--param", action="append", default=[])
     p.add_argument("--no-map", action="store_true"); p.set_defaults(fn=cmd_analyze)
     p = sub.add_parser("strategies"); p.set_defaults(fn=cmd_strategies)
+    p = sub.add_parser("scout", help="trinh sát bản đồ (adaptive dùng): hướng địch tới nhà ta, hông nên đánh")
+    p.add_argument("code", nargs="?"); p.add_argument("--file"); p.add_argument("--side", choices=["top", "bottom"])
+    p.set_defaults(fn=cmd_scout)
     p = sub.add_parser("role", help="đổi vai xe giữa trận (scripted): 4=defend, *=siege, --reset")
     p.add_argument("code"); p.add_argument("settings", nargs="*"); p.add_argument("--reset", action="store_true")
     p.set_defaults(fn=cmd_role)

@@ -42,17 +42,23 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    - trường nào chưa tìm thấy thì đọc mục Tài liệu API trên trang Hướng dẫn của game và điền vào `state-schema.json` (`--write` tự ghi các trường đã dò được);
    - bản đồ có ký tự lạ thì thêm vào `legend`;
    - ghi lại bảng schema ở `references/rules.md` để lần sau không phải dò nữa.
-4. Chọn cách chạy theo đúng bảng này (không tự chọn khác), và nói cho người dùng biết đã chọn cách nào:
+4. `bco.py scout CODE` — **trinh sát bản đồ** (vài trăm ms, gọi được cả khi trận chưa bắt đầu). Lệnh in bản đồ có vẽ đường địch dự đoán
+   (`r`), rồi một dòng: địch sẽ đánh nhà ta qua hông nào (mỗi điểm hồi sinh địch "bầu" cho hông có chỗ bắn nhà ta rẻ nhất),
+   ta đánh nhà địch qua hông nào rẻ nhất, xe nào gần chốt thủ nhất, và `adaptive` lúc này giao vai ra sao. Báo dòng `trinh sát:` cho người dùng.
+   `adaptive` **tự** dùng kết quả này mỗi trận (tính lại mỗi 20 s vì gạch bị bắn vỡ): xe giữ nhà là xe gần chốt nhất (`scout_assign`);
+   địch dồn hẳn về một hông (≥3/4 điểm hồi sinh, hông khác xa hơn ≥6) → xe giữ nhà dùng `guard_left`/`guard_right` thay `defend` (`scout_guard`).
+   Muốn ép vai xe giữ nhà: `--param home=left|right|front|ambush|defend`.
+5. Chọn cách chạy theo đúng bảng này (không tự chọn khác), và nói cho người dùng biết đã chọn cách nào:
 
    | Người dùng nói | Cách chạy | plan.json |
    |---|---|---|
-   | Không nêu chiến thuật | `--strategy adaptive` | không tạo |
+   | Không nêu chiến thuật | `--strategy adaptive` (đã tự dùng trinh sát bản đồ) | không tạo |
    | Chỉ nêu tên một chiến thuật có sẵn (`adaptive`, `siege`, `rush`, `hunter`, `fortress`, `collector`, `balanced`, `ambush`) | `--strategy <tên>` | không tạo |
    | Giao việc cho từng xe, hoặc có điều kiện đổi vai ("xe 1-2 phá nhà, xe 3 săn", "khi nhà còn 2 máu thì…") | `--strategy scripted` | **tạo** (mục 5) |
    | Tên chiến thuật có sẵn kèm thêm yêu cầu riêng | `--strategy scripted` | **tạo**: chép vai của chiến thuật đó rồi thêm yêu cầu |
-5. Kiểm tra: `bco.py analyze bco-data/CODE/state-latest.json --side <bên> --strategy scripted --param plan=bco-data/CODE/plan.json`
+6. Kiểm tra: `bco.py analyze bco-data/CODE/state-latest.json --side <bên> --strategy scripted --param plan=bco-data/CODE/plan.json`
    (không có plan.json: `--strategy <tên>`).
-6. Khởi động runner **tách nền**: `bco.py run CODE --strategy <scripted hoặc tên chiến thuật> --detach`.
+7. Khởi động runner **tách nền**: `bco.py run CODE --strategy <scripted hoặc tên chiến thuật> --detach`.
    Lệnh trả về ngay; runner chạy thành tiến trình riêng, ghi log ở `bco-data/CODE/runner.log`.
    **Không bao giờ chạy `bco.py run` không có `--detach`**: lệnh Bash thường của Claude Code bị dừng sau ~2 phút, runner chết
    theo và xe đứng yên → thua. **Không tự ra lệnh từng xe bằng tay thay cho runner** (mỗi lần mất vài giây, bot phản ứng mỗi 0,1 giây).
@@ -132,6 +138,7 @@ Các luật được xét theo thứ tự, luật sau ghi đè luật trước. 
 
 ## 6. Vòng giám sát
 Lặp: `bco.py watch CODE --seconds 25 --ensure` → in 1 dòng → xử lý nếu cần → lặp lại.
+`watch` in cả dòng `trinh sát:` mới nhất (runner ghi `bco-data/CODE/scout.json` mỗi khi kết luận đổi, ví dụ gạch vỡ mở đường mới).
 
 **`watch` in dòng `GỢI Ý: <lý do> → <lệnh>` thì chạy đúng lệnh đó ngay** (trừ khi trái với điều người dùng dặn),
 rồi báo người dùng 1 dòng: đã đổi gì, vì sao. Mỗi loại gợi ý chỉ in tối đa 1 lần / 60 s. Các loại:
@@ -172,4 +179,4 @@ thắng các luật khác; `bco.py role CODE --reset` trả về kế hoạch g�
 
 ## 8. Khi trận kết thúc
 Báo cho người dùng: thắng hay thua, điểm, máu nhà hai bên, các chiến thuật đã dùng và đã đổi, lỗi hoặc chỗ xe kẹt đáng chú ý.
-Đề xuất 1-3 điều chỉnh cho trận Đấu lại. Nếu người dùng muốn đấu tiếp thì làm lại từ mục 3 (bước 1, 4, 6).
+Đề xuất 1-3 điều chỉnh cho trận Đấu lại. Nếu người dùng muốn đấu tiếp thì làm lại từ mục 3 (bước 1, 4, 5, 7).

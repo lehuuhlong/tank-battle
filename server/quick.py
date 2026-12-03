@@ -72,6 +72,8 @@ def play(a, base, idx, quiet):
     name = f"quick{idx}" if a.games > 1 else "quick"
     tok = req(base, "/web/login", body={"name": name})["token"]
     cfg = {"time_scale": a.speed, "map": a.map}
+    if a.score:
+        cfg["score_target"] = a.score
     if a.minutes:
         cfg["game_seconds"] = int(a.minutes * 60)
         cfg["armor_game_seconds"] = int(min(180, a.minutes * 60 * 0.375))
@@ -135,6 +137,7 @@ def main():
     ap.add_argument("--bot", default="hard", choices=["easy", "medium", "hard"])
     ap.add_argument("--speed", type=float, default=4, help="tua nhanh (1 = như thật, 16 phút/trận; 4 = 4 phút)")
     ap.add_argument("--minutes", type=float, help="độ dài trận theo đồng hồ game (mặc định 8:00)")
+    ap.add_argument("--score", type=int, help="mốc điểm thắng (mặc định 20000; 100000 = phải phá nhà hoặc hết giờ)")
     ap.add_argument("--strategy", default="adaptive")
     ap.add_argument("--plan", help="file plan.json (dùng với --strategy scripted)")
     ap.add_argument("--param", action="append", default=[], help="tham số chiến thuật k=v")

@@ -48,6 +48,10 @@ TUNE = {
     "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
     "hit_run": 1,           # after a shot at a tank, sidestep 1-2 cells out of its lane in the same plan
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)
+    "scout_assign": 1,      # adaptive: home roles go to the tanks closest to their posts (else: by tank number)
+    "scout_margin": 6,      #   (focus = the other sides of our eagle cost at least this much more to reach)
+    "scout_guard": 1,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
+                            #   tank guards that flank instead of `defend`
 }
 TUNE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tune.jsonc")
 
@@ -1633,6 +1637,116 @@ ROLE_HELP = {
 }
 
 
+# ======================================================================
+# SCOUT (trinh sát bản đồ) — map facts adaptive uses to place its roles
+# ======================================================================
+SIDE_VI = {"left": "hông trái", "right": "hông phải", "front": "chính diện"}
+
+
+def enemy_sources(game, memory):
+    """Where enemy tanks start from: learned spawns / first sightings, else visible enemies, else our own
+    tanks mirrored 180° (maps are point-symmetric)."""
+    known = {**(memory.get("first_seen") or {}), **(memory.get("spawns") or {})}
+    src = list(dict.fromkeys(tuple(p) for p in known.values()))
+    if not src:
+        src = [e.pos for e in game.enemy_tanks if not is_ghost(e)]
+    if not src:
+        s = game.tank_size
+        src = [(game.grid.W - s - t.x, game.grid.H - s - t.y) for t in game.my_tanks]
+    return src[:4]
+
+
+def scout(game, memory, refresh_s=20.0):
+    """Trinh sát: read the map once (refreshed every refresh_s: bricks get shot away) and keep
+    memory["_scout"] = {
+      "home": {side: {"votes": n, "cost": c}},  where the enemy will come to shoot OUR eagle from: each enemy
+                                                spawn votes for the side of its cheapest firing spot at our eagle
+                                                (path cost + 3 per brick layer), like an attacker heading there;
+      "home_side": the side with most votes, "home_focus": True if ≥ 3/4 of the votes agree and every other
+                   side costs ≥ scout_margin more (else the attackers could just as well pick another side),
+      "routes": [anchors of the predicted approach routes, our half only],
+      "attack": {side: {"cost": c, "bricks": b}},  cheapest firing spot at THEIR eagle from our tanks,
+      "attack_side": the cheapest of those}."""
+    cache = memory.get("_scout")
+    if cache and game.now - cache["t"] < refresh_s:
+        return cache
+    s = game.tank_size
+    goals = eagle_attack_anchors(game)
+    ents = [("my_base", game.my_base, None)]
+    shot = {}
+    for g in goals:
+        d = direction_between(g, game.my_base, s)
+        shot[g] = trace(game.grid, g, d, s, ents, True)["bricks"] if d else 0
+    home, routes = {}, set()
+    sources = enemy_sources(game, memory)
+    for src in sources:
+        dist, prev = dijkstra(game.grid, tuple(src), s)
+        best = {}
+        for g in goals:
+            if g in dist:
+                c, side = dist[g] + 3 * shot[g], side_of(game, g)
+                if side not in best or c < best[side][0]:
+                    best[side] = (c, g)
+        if not best:
+            continue
+        pick = min(best, key=lambda k: best[k][0])
+        for side, (c, _) in best.items():
+            h = home.setdefault(side, {"votes": 0, "cost": c})
+            h["cost"] = min(h["cost"], c)
+        home[pick]["votes"] += 1
+        routes |= {a for a in build_path(prev, tuple(src), best[pick][1]) or [] if game.in_my_half(a[1])}
+    votes = sum(h["votes"] for h in home.values())
+    home_side = max(home, key=lambda k: (home[k]["votes"], -home[k]["cost"])) if home else None
+    attack = {}
+    for t in game.alive_tanks(True):
+        for side in ("left", "right", "front"):
+            spots, _ = firing_spots(game, t, game.enemy_base, "enemy_base", memory, max_bricks=3,
+                                    need_enemy_half=True, prefer=side, assume_star3=True)
+            if spots and (side not in attack or spots[0][0] < attack[side]["cost"]):
+                attack[side] = {"cost": round(spots[0][0]), "bricks": spots[0][3]}
+    out = {"t": game.now, "sources": sources, "home": home, "home_side": home_side,
+           "home_focus": bool(votes) and home[home_side]["votes"] * 4 >= votes * 3
+                         and all(h["cost"] >= home[home_side]["cost"] + TUNE["scout_margin"] for k, h in home.items() if k != home_side),
+           "routes": sorted(routes), "attack": attack,
+           "attack_side": min(attack, key=lambda k: attack[k]["cost"]) if attack else None}
+    memory["_scout"] = out
+    return out
+
+
+def home_cost(game, tank, memory, role):
+    """Path cost from `tank` to where a home role stands (flank post / ambush or defense posts)."""
+    dist, _ = paths_from(game, tank, memory)
+    if role.startswith("guard_") and role != "guard_front" and not role.startswith("guard_front:"):
+        posts = [flank_post(game, role.split("_")[1])]
+    elif role.startswith("guard_front"):
+        posts = [front_post(game)]
+    elif role == "ambush":
+        posts = [p for p, _ in ambush_posts(game, memory)]
+    else:
+        posts = defense_posts(game, memory)
+    costs = [dist[p] for p in posts if p and p in dist]
+    if costs:
+        return min(costs)
+    return abs(tank.x - game.my_base[0]) + abs(tank.y - game.my_base[1])
+
+
+def scout_line(sc):
+    """One line for people: where the enemy comes from, where we attack."""
+    if not sc:
+        return "trinh sát: chưa có dữ liệu"
+    parts = []
+    if sc.get("home_side"):
+        h = sc["home"]
+        votes = sum(v["votes"] for v in h.values())
+        parts.append(f"địch tới đánh nhà ta qua {SIDE_VI[sc['home_side']]} ({h[sc['home_side']]['votes']}/{votes} điểm hồi sinh"
+                     f"{', tập trung' if sc['home_focus'] else ', phân tán'}; đường "
+                     + ", ".join(f"{SIDE_VI[k]} {v['cost']}" for k, v in sorted(h.items(), key=lambda kv: kv[1]['cost'])) + ")")
+    if sc.get("attack_side"):
+        parts.append(f"đánh nhà địch rẻ nhất qua {SIDE_VI[sc['attack_side']]} ("
+                     + ", ".join(f"{SIDE_VI[k]} {v['cost']}/{v['bricks']} gạch" for k, v in sorted(sc['attack'].items(), key=lambda kv: kv[1]['cost'])) + ")")
+    return "trinh sát: " + " · ".join(parts)
+
+
 class Strategy:
     """Base class. Override `roles()` for role-based strategies, or `decide()` for full control.
 
@@ -1751,6 +1865,7 @@ class Adaptive(Strategy):
     params_help = {"lead_margin": "dẫn bao nhiêu điểm thì co về thủ khi gần hết giờ (mặc định 1500)",
                    "endgame_s": "giây game còn lại coi là cuối trận (mặc định 90)",
                    "ambush_home": "true = xe ở nhà dùng vai ambush (phục kích đường địch) thay cho defend",
+                   "home": "xe giữ nhà ở giai đoạn yên: auto (theo trinh sát bản đồ), left/right (giữ hông), front, ambush, defend",
                    "race_close": "còn cách mốc điểm (score_limit) bấy nhiêu điểm thì chơi theo cuộc đua điểm (mặc định 3000, 0 = tắt)"}
 
     def phase(self, game, memory):
@@ -1798,10 +1913,28 @@ class Adaptive(Strategy):
             return "defensive", ["siege", "siege", "defend", "defend"][:n] if n >= 3 else ["defend", "siege"][:n]
         return "siege", (["siege", "siege", "siege", "defend"] if n >= 4 else ["siege"] * (n - 1) + ["defend"])[:n]
 
+    def home_role(self, game, memory, phase, roles):
+        """The single home tank of the calm phases: `home` param (left/right/front/ambush/defend) if given,
+        else the scout's verdict: enemy spawns agree on one flank of our eagle → guard that flank."""
+        if phase not in ("siege", "armor", "armor_end") or "defend" not in roles:
+            return roles
+        want = {"left": "guard_left", "right": "guard_right", "front": "guard_front:3",
+                "ambush": "ambush", "defend": "defend"}.get(str(self.p("home", "auto")))
+        if want is None and self.p("ambush_home", bool(TUNE["ambush_home"])):
+            want = "ambush"
+        if want is None and TUNE["scout_guard"]:
+            sc = scout(game, memory)
+            if sc["home_focus"] and sc["home_side"] in ("left", "right"):
+                want = f"guard_{sc['home_side']}"
+        if want:
+            i = roles.index("defend")
+            roles = roles[:i] + [want] + roles[i + 1:]
+        return roles
+
     def decide(self, game, memory):
+        if TUNE["scout_guard"] or TUNE["scout_assign"]:
+            scout(game, memory)      # cached 20 s; the runner prints / saves it (scout.json)
         phase, roles = self.phase(game, memory)
-        if self.p("ambush_home", bool(TUNE["ambush_home"])) and phase in ("siege", "armor", "armor_end"):
-            roles = ["ambush" if r == "defend" else r for r in roles]
         fences = memory.get("fences") or []
         if fences and phase not in ("finish_eagle", "protect_lead"):
             # a fence holds 2 enemy tanks: send 1 breaker per fence (max 2), taken from attack/hunt roles
@@ -1810,17 +1943,37 @@ class Adaptive(Strategy):
                 if need and roles[i] in ("siege", "hunt", "stage", "collect"):
                     roles[i], need = "breaker", need - 1
             phase += "+rào"
+        roles = self.home_role(game, memory, phase, roles)
         memory["adaptive_phase"] = phase
         tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
-        # flank guards go to the tank closest to each flank; the other roles keep tank order
         assign, free = {}, list(tanks)
-        for r in [r for r in roles if r.startswith("guard_") and r != "guard_front"]:
-            post = flank_post(game, r.split("_")[1]) or game.my_base
-            if free:
-                t = min(free, key=lambda t: abs(t.x - post[0]) + abs(t.y - post[1]))
+        if TUNE["scout_assign"]:
+            # home roles go to the tanks closest to where they stand (kept unless another is clearly closer)
+            is_home = lambda r: r.split(":")[0] in ("defend", "ambush", "guard_left", "guard_right", "guard_front")
+            holders, used = memory.setdefault("home_holder", {}), collections.Counter()
+            for r in [r for r in roles if is_home(r)]:
+                if not free:
+                    break
+                key = (r, used[r])
+                used[r] += 1
+                cost = {t.id: home_cost(game, t, memory, r) for t in free}
+                t = min(free, key=lambda t: cost[t.id])
+                old = next((o for o in free if o.id == holders.get(key)), None)
+                if old is not None and cost[old.id] <= cost[t.id] + 8:
+                    t = old
+                holders[key] = t.id
                 assign[t.id] = r
                 free.remove(t)
-        rest = [r for r in roles if not (r.startswith("guard_") and r != "guard_front")] or ["hunt"]
+            rest = [r for r in roles if not is_home(r)] or ["hunt"]
+        else:
+            # flank guards go to the tank closest to each flank; the other roles keep tank order
+            for r in [r for r in roles if r.startswith("guard_") and r != "guard_front"]:
+                post = flank_post(game, r.split("_")[1]) or game.my_base
+                if free:
+                    t = min(free, key=lambda t: abs(t.x - post[0]) + abs(t.y - post[1]))
+                    assign[t.id] = r
+                    free.remove(t)
+            rest = [r for r in roles if not (r.startswith("guard_") and r != "guard_front")] or ["hunt"]
         for i, t in enumerate(free):
             assign[t.id] = rest[i % len(rest)]
         for tank in tanks:
