@@ -300,6 +300,13 @@ Bắn chặn đạn (16 trận mỗi dòng; mỗi cặp chạy cùng lúc nên s
 | `scripted` (kế hoạch rush/hunt ở trên) | 1,63 | 1,88 | 1,58–1,68 (so với 1,91–1,94 không chặn) |
 | `adaptive` | 1,79 | 1,85 | 1,98 |
 
+Bắn mở làn / canh lối ra (16 trận mỗi ô):
+
+| Chiến thuật | Bản trước | + bắn mở làn (`open_lane=3`, mặc định) | + bắn mở làn + canh lối ra xe đứng yên (`watch=1`) | + canh mọi xe nấp (`watch=2`) |
+|---|---|---|---|---|
+| `scripted` (kế hoạch rush/hunt) | 1,82 · 1,59 | 1,82 · 1,77 | 1,62 | 1,57 |
+| `adaptive` | 1,97 · 1,91 | 1,78 | 1,88 | 1,84 |
+
 Runner giữ một kết nối HTTP cho cả trận (keep-alive): mở kết nối TCP + TLS mới cho mỗi lệnh gọi làm một vòng (lấy state + gửi
 lệnh) dài hơn nhịp 0,5 s của server thật, log thật cho thấy xe chỉ ra quyết định mỗi ~1 s. `log.jsonl` có thêm `loop.period_ms`
 (khoảng cách giữa hai lần ra quyết định, ~500 là bắt kịp mọi nhịp), `loop.state_ms`, `loop.round`. Tắt: `BCO_KEEPALIVE=0`.

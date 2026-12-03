@@ -40,8 +40,8 @@ TUNE = {
     "open_lane": 3,         # hunt may shoot through up to this many brick layers to open a lane (parked target,
                             #   or no ready lane to any target); never through our eagle's wall. 0/1 = off
     "open_lane_w": 3,       #   extra cost per brick layer beyond the first (each layer = one more shot)
-    "watch": 1,             # no lane at all to a hidden enemy that stays parked: hold a lane over the cells it can
-                            #   step out to (2 = also enemies on the move; costs lives vs the practice bot)
+    "watch": 0,             # 1: no lane at all to a hidden enemy that stays parked → hold a lane over the cells it
+                            #   can step out to; 2: any hidden enemy (off by default: no gain vs the practice bot)
     "watch_depth": 3,       #   exit cells = where it can be within this many steps
     "watch_range": 14,      #   longest watch lane
     "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
