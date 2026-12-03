@@ -37,6 +37,13 @@ TUNE = {
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
     "block_bullets": 1,     # reflex: shoot down an incoming bullet when boxed in (no side cell to dodge to);
                             #   2 = also when a dodge would be too late (costs lives with rush/hunt plans)
+    "open_lane": 3,         # hunt may shoot through up to this many brick layers to open a lane (parked target,
+                            #   or no ready lane to any target); never through our eagle's wall. 0/1 = off
+    "open_lane_w": 3,       #   extra cost per brick layer beyond the first (each layer = one more shot)
+    "watch": 1,             # no lane at all to a (hidden) enemy: hold a lane over the cells it can step out to
+    "watch_depth": 3,       #   exit cells = where it can be within this many steps
+    "watch_range": 14,      #   longest watch lane
+    "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
 try:
@@ -788,6 +795,45 @@ def stage(game, tank, memory, taken=None, prefer=None, forced=None):
     return go_to(game, tank, spot, prev, f"stage_go:{spot}", then={"do": "turn", "direction": d})
 
 
+def own_wall_ring(game):
+    """Cells of our eagle's protective wall (1 cell around the eagle footprint)."""
+    s, (bx, by) = game.tank_size, game.my_base
+    return {(cx, cy) for cy in range(by - 1, by + s + 1) for cx in range(bx - 1, bx + s + 1)
+            if not (bx <= cx < bx + s and by <= cy < by + s)}
+
+
+def lane_breaks_own_wall(game, spot, d, ring=None):
+    """Would shooting from `spot` towards d through bricks chip our own eagle's wall?"""
+    ring = ring if ring is not None else own_wall_ring(game)
+    s, (x, y), (dx, dy) = game.tank_size, spot, DELTA[d]
+    for step in range(1, 60):
+        if dy:
+            r = y - step if dy < 0 else y + s - 1 + step
+            cells = [(x + i, r) for i in range(s)]
+        else:
+            c = x - step if dx < 0 else x + s - 1 + step
+            cells = [(c, y + j) for j in range(s)]
+        kinds = [game.grid.at(cx, cy) for cx, cy in cells]
+        if "wall" in kinds or "steel" in kinds:
+            return False
+        if any(k in ("brick", "item_cell") for k in kinds) and any(c in ring for c in cells):
+            return True
+        if any(overlaps(cx, cy, e.x, e.y, 1) or (e.x <= cx < e.x + s and e.y <= cy < e.y + s)
+               for e in game.alive_tanks(False) for cx, cy in cells):
+            return False   # the lane ends at the target
+    return False
+
+
+def hunt_spots(game, tank, memory, e, max_bricks, only):
+    spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=max_bricks,
+                               min_dist=5 if e.shield else 2, only_axis=only)
+    if max_bricks > 1:
+        ring, w = own_wall_ring(game), TUNE["open_lane_w"]
+        spots = sorted((c + w * max(0, br - 1), sp, d, br) for c, sp, d, br in spots
+                       if br <= 1 or not lane_breaks_own_wall(game, sp, d, ring))
+    return spots, prev
+
+
 def hunt(game, tank, memory, target=None, avoid_dir=None):
     """Săn xe: pick the enemy whose nearest firing spot is cheapest to reach (real path cost, not
     straight-line distance), go there and fire 2+ bullets on arrival."""
@@ -795,22 +841,28 @@ def hunt(game, tank, memory, target=None, avoid_dir=None):
     if not enemies:
         return None
     candidates = [target] if target else sorted(enemies, key=lambda e: abs(e.x - tank.x) + abs(e.y - tank.y))[:3]
-    best = None
-    for e in candidates:
-        axis = guarded_axis(game, memory, e)  # fence post / stalemated duel along a row → come along its column
-        only = {"row": "col", "col": "row"}.get(axis)
-        spots, prev = firing_spots(game, tank, e.pos, "enemy", memory, max_bricks=1,
-                                   min_dist=5 if e.shield else 2, only_axis=only)
-        if avoid_dir:
-            # crossfire: the partner already fires from that direction; the target can face only one way
-            spots = [sp for sp in spots if sp[2] != avoid_dir] or spots
-        if spots:
-            # weaker targets first: fewer lives left is a sooner win for the "all lives lost" condition too
-            score = spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0)
-            if best is None or score < best[0]:
-                best = (score, e, spots[0], prev)
+    best, opening = None, TUNE["open_lane"] if TUNE["open_lane"] > 1 else 1
+    # pass 1: ready lanes (≤1 brick), or opened lanes to an enemy parked behind bricks;
+    # pass 2: nobody reachable that way → open a lane to anyone
+    for second in (False, True):
+        if second and (best or opening <= 1):
+            break
+        for e in candidates:
+            axis = guarded_axis(game, memory, e)  # fence post / stalemated duel along a row → come along its column
+            only = {"row": "col", "col": "row"}.get(axis)
+            mb = opening if second or is_parked(game, memory, e) else 1
+            spots, prev = hunt_spots(game, tank, memory, e, mb, only)
+            if avoid_dir:
+                # crossfire: the partner already fires from that direction; the target can face only one way
+                spots = [sp for sp in spots if sp[2] != avoid_dir] or spots
+            if spots:
+                # weaker targets first: fewer lives left is a sooner win for the "all lives lost" condition too
+                score = spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0)
+                if best is None or score < best[0]:
+                    best = (score, e, spots[0], prev)
     if not best:
-        return None
+        hidden = target or min(candidates, key=lambda e: abs(e.x - tank.x) + abs(e.y - tank.y))
+        return watch(game, tank, memory, hidden)
     _, target, (_, spot, d, bricks), prev = best
     count = bricks + 2
     if tank.pos == spot:
@@ -818,11 +870,94 @@ def hunt(game, tank, memory, target=None, avoid_dir=None):
             # shielded (or not spawned yet): aim and wait; reflex fires the moment the shield is gone
             return Decision(job=f"hunt_wait:{target.id}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}],
                             note=f"chờ xe địch {target.id} hết khiên")
+        if bricks:
+            # opening the lane: each shot takes a brick layer off (next cycle traces the thinner wall)
+            return Decision(job=f"hunt_open:{target.id}", steps=[fire_step(d, count)], urgent=True,
+                            note=f"bắn mở làn tới xe địch {target.id} ({bricks} lớp gạch)")
         note_duel(game, memory, target, d, abs(spot[0] - target.x) + abs(spot[1] - target.y))
         return Decision(job=f"hunt_fire:{target.id}", steps=[fire_step(d, count)], urgent=True)
     # target moves: label by target + coarse area so we re-plan when it relocates
     return go_to(game, tank, spot, prev, f"hunt:{target.id}@{target.x // 6},{target.y // 6}",
                  max_steps=3, then=fire_step(d, count))
+
+
+def exit_cells(game, e, depth):
+    """Anchors the enemy can reach within `depth` one-cell steps (no shooting, other tanks ignored)."""
+    s, seen, frontier = game.tank_size, {e.pos: 0}, [e.pos]
+    for k in range(1, depth + 1):
+        nxt = []
+        for (x, y) in frontier:
+            for dx, dy in DELTA.values():
+                a = (x + dx, y + dy)
+                if a in seen:
+                    continue
+                ec = game.grid.enter_cost(a[0], a[1], s)
+                if ec is None or ec[1]:
+                    continue
+                seen[a] = k
+                nxt.append(a)
+        frontier = nxt
+    return seen
+
+
+def watch_lanes(game, memory, e):
+    """[(spot, fire_dir, exit_cell, depth, n_exits)]: open lanes (no brick/steel, water ok) onto the cells
+    a hidden enemy can step out to. Tank-independent; cached 2 s per enemy position."""
+    cache = memory.setdefault("_watch", {})
+    hit = cache.get(e.id)
+    if hit and hit[0] == e.pos and game.now - hit[1] < 2.0:
+        return hit[2]
+    s, rng = game.tank_size, TUNE["watch_range"]
+    opaque = ("brick", "steel", "wall", "item_cell")
+    best = {}
+    for c, dep in exit_cells(game, e, TUNE["watch_depth"]).items():
+        for d in DIRS:   # walk outward from the exit cell; the watcher fires back the opposite way
+            dx, dy = DELTA[d]
+            for k in range(1, rng + 1):
+                a = (c[0] + dx * k, c[1] + dy * k)
+                if any(kind in opaque for kind in game.grid.footprint(a[0], a[1], s)):
+                    break
+                if k < s + 1:
+                    continue
+                ec = game.grid.enter_cost(a[0], a[1], s)
+                if ec is None or ec[1]:
+                    continue
+                key = (a, OPPOSITE_DIR[d])
+                old = best.get(key)
+                best[key] = (min(old[0], dep) if old else dep, (old[1] if old and old[0] <= dep else c), (old[2] + 1 if old else 1))
+    out = [(spot, fd, c, dep, n) for (spot, fd), (dep, c, n) in best.items()]
+    cache[e.id] = (e.pos, game.now, out)
+    return out
+
+
+def watch(game, tank, memory, enemy):
+    """Canh lối ra: the enemy hides where no lane reaches it. Take a covered spot whose lane crosses the
+    cells it must step out to (soonest exits first); the reflex fires the moment it shows. A parked enemy
+    right beside the watched exit gets one bullet down the lane whenever we can fire (it peeks into it)."""
+    if not TUNE["watch"] or enemy is None:
+        return None
+    lanes = watch_lanes(game, memory, enemy)
+    if not lanes:
+        return None
+    dist, prev = paths_from(game, tank, memory)
+    danger = danger_lanes(game)
+    opts = []
+    for spot, d, c, dep, n in lanes:
+        if spot not in dist or own_eagle_in_line(game, spot, d, star3(tank)):
+            continue
+        opts.append((dist[spot] + 3 * dep + 6 * danger.get(spot, 0) - 2 * min(n - 1, 4), spot, d, c))
+    if not opts:
+        return None
+    opts.sort()
+    _, spot, d, c = sticky(memory, ("watch", tank.id), opts[:20])
+    if tank.pos == spot:
+        near = abs(enemy.x - c[0]) + abs(enemy.y - c[1]) <= 2
+        if TUNE["watch_suppress"] and near and is_parked(game, memory, enemy) and can_fire(game, tank, memory):
+            return Decision(job=f"watch_fire:{enemy.id}", steps=[fire_step(d, 1)], urgent=True,
+                            note=f"bắn chặn lối ra của xe địch {enemy.id}")
+        return Decision(job=f"watch:{enemy.id}", steps=[] if tank.dir == d else [{"do": "turn", "direction": d}],
+                        note=f"canh lối ra của xe địch {enemy.id} tại {c}")
+    return go_to(game, tank, spot, prev, f"watch_go:{enemy.id}", then={"do": "turn", "direction": d})
 
 
 def huntable(game, memory):
@@ -1066,8 +1201,8 @@ def plan_team(game, memory, roles, ctx, hunt_cap=None):
     enemies = huntable(game, memory)
     if hunters and enemies:
         def hcost(tid, e):
-            spots, _ = firing_spots(game, tanks[tid], e.pos, "enemy", memory, max_bricks=1, min_dist=5 if e.shield else 2,
-                                    only_axis={"row": "col", "col": "row"}.get(guarded_axis(game, memory, e)))
+            mb = TUNE["open_lane"] if TUNE["open_lane"] > 1 and is_parked(game, memory, e) else 1
+            spots, _ = hunt_spots(game, tanks[tid], memory, e, mb, {"row": "col", "col": "row"}.get(guarded_axis(game, memory, e)))
             return spots[0][0] + (2 if isinstance(e.lives, (int, float)) and e.lives > 5 else 0) if spots else None
         cap = max(hunt_cap or 1, -(-len(hunters) // len(enemies)))
         ctx["hunt_target"] = {tid: e for tid, e in assign_min_cost(hunters, enemies, hcost, cap).items() if e}
