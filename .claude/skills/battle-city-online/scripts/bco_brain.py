@@ -35,6 +35,7 @@ TUNE = {
     "duel_min_dist": 8,
     "crossfire": 1,         # 2 hunters on a stalemated enemy (2 = also any parked one), firing from different directions
     "camp_s": 3.0,          #   (an enemy that has not moved for this many seconds counts as parked)
+    "block_bullets": 1,     # reflex: shoot down an incoming bullet when a dodge cannot make it in time
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
 try:
@@ -590,6 +591,32 @@ def dodge(game, tank, memory):
                     note=f"né {threats[0][1].id}" if isinstance(threats[0][1], _Src) else f"né xe địch {threats[0][1].id}")
 
 
+OPPOSITE_DIR = {"up": "down", "down": "up", "left": "right", "right": "left"}
+
+
+def block_bullet(game, tank, memory, dodge_dec=None):
+    """Bắn chặn đạn: bullets meeting head-on cancel. A tank moves ~3 cells/s and a bullet ~9, so after the
+    command latency a sideways dodge only works against bullets still ~8+ cells away. Closer than that
+    (or no free side cell): fire back along the bullet's lane — `fire` takes a direction, no turn needed."""
+    if not TUNE["block_bullets"] or tank.shield or not can_fire(game, tank, memory):
+        return None
+    shots = [t for t in threats_to(game, tank) if isinstance(t[1], _Src)]
+    if not shots:
+        return None
+    dist, _, bdir, _ = shots[0]
+    d = OPPOSITE_DIR[bdir]
+    if own_eagle_in_line(game, tank.pos, d, star3(tank)):
+        return None   # if the bullets miss each other ours flies on into our own eagle
+    latency = memory.get("effect_in", float(game.schema.get("reaction_latency_s", 0.6)))
+    arrive = dist / float(game.schema.get("bullet_cells_per_s", 8.0))
+    if dodge_dec is not None and dodge_dec.steps:
+        cells = dodge_dec.steps[0].get("cells", 1)
+        if latency + cells / float(game.schema.get("tank_cells_per_s", 3.0)) + 0.15 < arrive:
+            return None   # far enough: stepping aside works and keeps the bullet budget for the enemy
+    n = sum(1 for t in shots if t[2] == bdir)
+    return Decision(job=f"block:{d}", steps=[fire_step(d, n)], urgent=True, note="bắn chặn đạn")
+
+
 def reflex(game, tank, memory, max_bricks=0, max_range=18, allow_base=False, dodge_ok=True):
     """Phản xạ mỗi nhịp, theo thứ tự: bắn ngay (địch đã thẳng hàng) → bắn đón (địch sắp cắt ngang làn)
     → né (bị nhắm mà chưa bắn trả được). None = không có gì gấp, làm việc của vai."""
@@ -600,6 +627,9 @@ def reflex(game, tank, memory, max_bricks=0, max_range=18, allow_base=False, dod
     if not dodge_ok:
         return None
     dec = dodge(game, tank, memory)
+    block = block_bullet(game, tank, memory, dec)
+    if block:
+        return block
     if dec is None and threats_to(game, tank):
         # boxed in (no free side cell) while targeted: shoot back now rather than wait for the cooldown
         dec = opportunistic_fire(game, tank, memory, max_bricks, max_range, allow_base)
