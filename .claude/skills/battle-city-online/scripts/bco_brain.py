@@ -52,6 +52,9 @@ TUNE = {
                             #   walking to an eagle firing spot long before the armor ends)
     "scout_assign": 1,      # adaptive: home roles go to the tanks closest to their posts (else: by tank number)
     "scout_margin": 6,      #   (focus = the other sides of our eagle cost at least this much more to reach)
+    "scout_focus": 0.75,    #   (focus = at least this share of enemy spawns head for that flank)
+    "scout_attack": 0,      # adaptive: siege tanks attack the enemy eagle from the side the map scout found cheapest
+                            #   (only when it beats the other sides by ≥ scout_margin; else free choice)
     "scout_guard": 0,       # adaptive: enemy spawns all head for one flank of our eagle (map scout) → the home
                             #   tank guards that flank instead of `defend` (off: eagle safer but fewer kills vs the bot)
 }
@@ -1707,7 +1710,7 @@ def scout(game, memory, refresh_s=20.0):
             if spots and (side not in attack or spots[0][0] < attack[side]["cost"]):
                 attack[side] = {"cost": round(spots[0][0]), "bricks": spots[0][3]}
     out = {"t": game.now, "sources": sources, "home": home, "home_side": home_side,
-           "home_focus": bool(votes) and home[home_side]["votes"] * 4 >= votes * 3
+           "home_focus": bool(votes) and home[home_side]["votes"] >= votes * TUNE["scout_focus"] - 1e-9
                          and all(h["cost"] >= home[home_side]["cost"] + TUNE["scout_margin"] for k, h in home.items() if k != home_side),
            "routes": sorted(routes), "attack": attack,
            "attack_side": min(attack, key=lambda k: attack[k]["cost"]) if attack else None}
@@ -1922,19 +1925,30 @@ class Adaptive(Strategy):
             return roles
         want = {"left": "guard_left", "right": "guard_right", "front": "guard_front:3",
                 "ambush": "ambush", "defend": "defend"}.get(str(self.p("home", "auto")))
-        if want is None and self.p("ambush_home", bool(TUNE["ambush_home"])):
-            want = "ambush"
-        if want is None and TUNE["scout_guard"]:
+        if want is None and TUNE["scout_guard"]:     # a clear enemy flank beats the generic ambush/defend
             sc = scout(game, memory)
             if sc["home_focus"] and sc["home_side"] in ("left", "right"):
                 want = f"guard_{sc['home_side']}"
+        if want is None and self.p("ambush_home", bool(TUNE["ambush_home"])):
+            want = "ambush"
         if want:
             i = roles.index("defend")
             roles = roles[:i] + [want] + roles[i + 1:]
         return roles
 
+    def attack_roles(self, game, memory, roles):
+        """scout_attack: plain `siege` → `siege_<side>` when the map scout found one side of the enemy eagle
+        clearly cheaper (≥ scout_margin) than the others."""
+        if not TUNE["scout_attack"] or "siege" not in roles:
+            return roles
+        sc = scout(game, memory)
+        side, att = sc.get("attack_side"), sc.get("attack") or {}
+        if not side or any(v["cost"] < att[side]["cost"] + TUNE["scout_margin"] for k, v in att.items() if k != side):
+            return roles
+        return [f"siege_{side}" if r == "siege" else r for r in roles]
+
     def decide(self, game, memory):
-        if TUNE["scout_guard"] or TUNE["scout_assign"]:
+        if TUNE["scout_guard"] or TUNE["scout_assign"] or TUNE["scout_attack"]:
             scout(game, memory)      # cached 20 s; the runner prints / saves it (scout.json)
         phase, roles = self.phase(game, memory)
         fences = memory.get("fences") or []
@@ -1946,6 +1960,7 @@ class Adaptive(Strategy):
                     roles[i], need = "breaker", need - 1
             phase += "+rào"
         roles = self.home_role(game, memory, phase, roles)
+        roles = self.attack_roles(game, memory, roles)
         memory["adaptive_phase"] = phase
         tanks = sorted(game.alive_tanks(True), key=lambda t: str(t.id))
         assign, free = {}, list(tanks)
