@@ -45,6 +45,7 @@ TUNE = {
     "watch_depth": 3,       #   exit cells = where it can be within this many steps
     "watch_range": 14,      #   longest watch lane
     "watch_suppress": 1,    #   parked enemy right next to the watched exit: keep one bullet flying down the lane
+    "hit_run": 1,           # after a shot at a tank, sidestep 1-2 cells out of its lane in the same plan
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)     #   only shots from at least this far count (close duels still pay off)
 }
 try:
@@ -78,6 +79,7 @@ class Decision:
     steps: list = field(default_factory=list)
     urgent: bool = False
     note: str = ""
+    keep_s: float = 0.0   # protect this plan from non-critical replans for that long (hit-and-run retreat)
 
 
 def hold(job="hold", note=""):
@@ -413,6 +415,7 @@ def opportunistic_fire(game, tank, memory, max_bricks=0, max_range=18, allow_bas
         _, d, count, note, *target = best
         if target:
             note_duel(game, memory, target[0], d, target[1])
+            return shot_and_hide(game, memory, tank.pos, d, count, target[0], f"shoot:{d}", note)
         return Decision(job=f"shoot:{d}", steps=[fire_step(d, count)], urgent=True, note=note)
     return None
 
@@ -601,6 +604,43 @@ def dodge(game, tank, memory):
 
 
 OPPOSITE_DIR = {"up": "down", "down": "up", "left": "right", "right": "left"}
+
+
+def hide_step(game, pos, d, target):
+    """Hit-and-run: after firing along d from pos at `target`, a 1-2 cell sidestep (perpendicular) that
+    leaves its lane — it can fire back in any direction without turning — avoiding other enemies' lanes."""
+    if not TUNE["hit_run"] or target is None:
+        return None
+    s = game.tank_size
+    danger = danger_lanes(game)
+    others = [t for t in game.alive_tanks(True) if t.pos != pos] + [e for e in game.alive_tanks(False) if e is not target]
+    best = None
+    for sd in (("left", "right") if d in ("up", "down") else ("up", "down")):
+        dx, dy = DELTA[sd]
+        for n in (1, 2):
+            x, y = pos[0] + dx * n, pos[1] + dy * n
+            ec = game.grid.enter_cost(x, y, s)
+            if ec is None or ec[1] or any(abs(o.x - x) < s and abs(o.y - y) < s for o in others):
+                break
+            if (abs(target.x - x) if d in ("up", "down") else abs(target.y - y)) < s:
+                continue   # still in its lane: one more cell
+            score = n + 3 * danger.get((x, y), 0)
+            if best is None or score < best[0]:
+                best = (score, sd, n)
+            break
+    return None if best is None else {"do": "move", "direction": best[1], "cells": best[2]}
+
+
+def shot_and_hide(game, memory, pos, d, count, target, job, note=""):
+    """Fire `count` along d, then (hit-and-run) step out of the target's lane in the same plan."""
+    steps = [fire_step(d, count)]
+    hide = hide_step(game, pos, d, target)
+    keep = 0.0
+    if hide:
+        steps.append(hide)
+        keep = memory.get("effect_in", 0.5) + 0.3 * steps[0]["count"] + hide["cells"] / 3.0 + 0.2
+        job, note = job + ":run", (note + " rồi lùi") if note else "bắn rồi lùi"
+    return Decision(job=job, steps=steps, urgent=True, note=note, keep_s=keep)
 
 
 def block_bullet(game, tank, memory, dodge_dec=None):
@@ -876,7 +916,7 @@ def hunt(game, tank, memory, target=None, avoid_dir=None):
             return Decision(job=f"hunt_open:{target.id}", steps=[fire_step(d, count)], urgent=True,
                             note=f"bắn mở làn tới xe địch {target.id} ({bricks} lớp gạch)")
         note_duel(game, memory, target, d, abs(spot[0] - target.x) + abs(spot[1] - target.y))
-        return Decision(job=f"hunt_fire:{target.id}", steps=[fire_step(d, count)], urgent=True)
+        return shot_and_hide(game, memory, spot, d, count, target, f"hunt_fire:{target.id}")
     # target moves: label by target + coarse area so we re-plan when it relocates
     return go_to(game, tank, spot, prev, f"hunt:{target.id}@{target.x // 6},{target.y // 6}",
                  max_steps=3, then=fire_step(d, count))
@@ -2106,6 +2146,11 @@ class Commander:
                 continue
             if tm["rejects"] >= 3:
                 dec, tm["rejects"] = unstick(game, tank, self.memory, tm.get("blocked")), 0
+            if game.now < tm.get("keep_until", -1.0) and tank.busy is not False \
+                    and not (dec.job.startswith("cứu nhà|") or "|block:" in dec.job):
+                # hit-and-run retreat still running: do not stop it (only an eagle rescue / bullet block may)
+                report[tid] = {"job": tm["job"], "sent": False, "steps": [], "note": "đang lùi sau khi bắn"}
+                continue
             changed = dec.job != tm["job"]
             idle = tank.busy is False
             stale = game.now - tm["sent_at"] > self.refresh_s
@@ -2137,7 +2182,7 @@ class Commander:
                         break
                     out.append({"tank": tid, **st})
                     budget -= 1
-                tm.update(job=dec.job, sent_at=game.now)
+                tm.update(job=dec.job, sent_at=game.now, keep_until=game.now + dec.keep_s)
                 if fires:
                     tm["fire_at"] = game.now
                     self.memory.setdefault("fire_at", {})[tid] = game.now
