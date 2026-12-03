@@ -132,6 +132,21 @@ Các luật được xét theo thứ tự, luật sau ghi đè luật trước. 
 
 ## 6. Vòng giám sát
 Lặp: `bco.py watch CODE --seconds 25 --ensure` → in 1 dòng → xử lý nếu cần → lặp lại.
+
+**`watch` in dòng `GỢI Ý: <lý do> → <lệnh>` thì chạy đúng lệnh đó ngay** (trừ khi trái với điều người dùng dặn),
+rồi báo người dùng 1 dòng: đã đổi gì, vì sao. Mỗi loại gợi ý chỉ in tối đa 1 lần / 60 s. Các loại:
+| Tình huống (trong ~25 s vừa qua) | Lệnh gợi ý |
+|---|---|
+| Nhà ta mất máu mà không xe nào giữ nhà | `bco.py role CODE <xe gần nhà>=defend` (scripted) / `control.json {"strategy":"adaptive"}` |
+| Ta mất ≥3 xe, nhiều hơn số hạ được ≥2 | `bco.py role CODE <xe rush>=hunt+collect` hoặc `bco.py tune CODE block_bullets=2` |
+| Địch còn thiếu ≤3000 điểm tới mốc, ta kém ≥1500 (scripted) | `bco.py role CODE *=siege` |
+| Ta còn thiếu ≤3000 điểm, dẫn ≥1500 (scripted) | `bco.py role CODE <2 xe>=defend` |
+| Một xe địch đứng yên cả lượt, ta có ≥2 xe săn | `bco.py tune CODE crossfire=2` (hết xe đứng yên → gợi ý trả `crossfire=1`) |
+| Xe ta đứng yên ≥15 s dù đang đi | `bco.py plan CODE <xe>:stop` |
+Ngoài gợi ý, tự đổi khi người dùng dặn điều kiện mà plan.json chưa có luật cho nó.
+
+`bco.py role CODE 4=defend` (hoặc `*=siege`, nhiều xe một lần) ép vai trong plan.json bằng một luật cuối cùng luôn đúng,
+thắng các luật khác; `bco.py role CODE --reset` trả về kế hoạch gốc. Chỉ dùng với trận `scripted`.
 `--ensure`: nếu runner đã chết mà trận chưa xong, watch **tự khởi động lại** runner với tham số cũ (và báo lại).
 - Mã thoát 3 hoặc thấy `TRẬN KẾT THÚC`: sang mục 8.
 - Mã thoát 4 (runner đã chết, không có `--ensure` hoặc chưa từng `--detach`): chạy `bco.py run CODE … --detach`, xem lý do trong `runner.log`.

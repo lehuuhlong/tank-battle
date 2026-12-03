@@ -262,6 +262,38 @@ def cmd_tune(a):
     print(f"# đã ghi {path}: tune={ctl['tune']} (runner áp dụng ở nhịp sau)")
 
 
+OVERRIDE_TAG = "bco.py role"
+
+
+def cmd_role(a):
+    """Change tank roles of a running `scripted` match: keeps one rule at the END of plan.json's rules
+    with an empty `when` (always true, evaluated last → wins over the other rules). --reset removes it."""
+    path = os.path.join(match_dir(a.code), "plan.json")
+    if not os.path.exists(path):
+        sys.exit(f"không có {path}: trận này không chạy scripted. Đổi chiến thuật: ghi control.json, vd "
+                 f'{{"strategy": "fortress"}}')
+    plan = load_json(path)
+    rules = [r for r in plan.get("rules", []) if r.get("_from") != OVERRIDE_TAG]
+    old = next((r for r in plan.get("rules", []) if r.get("_from") == OVERRIDE_TAG), None)
+    roles = {} if a.reset or not old else dict(old.get("roles", {}))
+    for kv in a.settings:
+        k, sep, v = kv.partition("=")
+        if not sep or not v:
+            sys.exit(f"cần dạng XE=VAI, vd 4=defend hoặc *=siege: {kv}")
+        base = v.removesuffix("+collect").split(":")[0]
+        known = {r.split(" ")[0].split("/")[0].split(":")[0] for r in ROLE_HELP} | {"siege_left", "siege_right", "guard_left", "guard_right"}
+        if base not in known:
+            sys.exit(f"vai lạ: {v} (xem: bco.py strategies)")
+        if k == "*":
+            roles = {}
+        roles[k] = v
+    if roles:
+        rules.append({"_from": OVERRIDE_TAG, "when": {}, "roles": roles})
+    plan["rules"] = rules
+    save_json(path, plan)
+    print(f"# {path}: vai ép buộc = {roles or 'không (theo kế hoạch gốc)'} (runner áp dụng ở nhịp sau)")
+
+
 def cmd_plan(a):
     c = Client()
     code = resolve_code(c, a.code)
@@ -490,6 +522,86 @@ def cmd_run(a):
               else f"# hết giới hạn {a.max_minutes:g} phút kể từ khi trận bắt đầu — dừng", flush=True)
 
 
+def suggestions(code, recs, state):
+    """Read the last watch window (log records) + the state and suggest ONE concrete command per issue.
+    The agent runs them (SKILL.md §6). Each kind is suggested at most once per 60 s (suggest.json)."""
+    r0, r = recs[0], recs[-1]
+    strat = r.get("strategy")
+    scripted = strat == "scripted"
+    role_of = {k: ((v or {}).get("job") or "").split("|")[0].split(":")[-1] for k, v in r["decisions"].items()}
+    out = []
+    # deaths in the window: a tank present in one record and gone in the next
+    died = {"me": 0, "enemy": 0}
+    for a_, b_ in zip(recs, recs[1:]):
+        died["me"] += len(set(a_["tanks"]) - set(b_["tanks"]))
+        died["enemy"] += len(set(a_["enemies"]) - set(b_["enemies"]))
+    my_hp0, my_hp = r0["base_hp"][0], r["base_hp"][0]
+    home = ((state.get("bases") or {}).get("yours") or {})
+    guards = [k for k, v in role_of.items() if v.startswith(("defend", "guard", "ambush"))]
+    # 1) our eagle got hit and nobody guards it
+    if None not in (my_hp0, my_hp) and my_hp < my_hp0 and not guards:
+        if scripted and r["tanks"] and "x" in home:
+            near = min(r["tanks"], key=lambda k: abs(r["tanks"][k][0] - home["x"]) + abs(r["tanks"][k][1] - home["y"]))
+            out.append(("guard", f"nhà ta mất máu {my_hp0}→{my_hp}, không xe nào giữ nhà → bco.py role {code} {near}=defend"))
+        elif not scripted and strat != "adaptive":
+            out.append(("guard", f'nhà ta mất máu {my_hp0}→{my_hp} → ghi control.json {{"strategy": "adaptive"}} (tự thêm xe thủ)'))
+    # 2) we lose many more tanks than we kill
+    if died["me"] >= 3 and died["me"] >= died["enemy"] + 2:
+        rushers = [k for k, v in role_of.items() if v.startswith(("rush", "siege", "stage"))] if scripted else []
+        if rushers and not (r["armor"] is False and (r["base_hp"][1] or 9) <= 2):
+            out.append(("losing", f"mất {died['me']} xe, hạ {died['enemy']} trong {len(recs)} nhịp → bớt lao lên: "
+                                  f"bco.py role {code} {rushers[0]}=hunt+collect"))
+        else:
+            out.append(("losing", f"mất {died['me']} xe, hạ {died['enemy']} → bắn chặn cả khi né không kịp: bco.py tune {code} block_bullets=2"))
+    # 3) score race (scripted plans have no automatic race phases; adaptive does it itself)
+    lim, (me, en) = state.get("score_limit"), r["score"]
+    if scripted and lim and None not in (me, en) and not r["armor"]:
+        if lim - en <= 3000 and me - en <= -1500:
+            out.append(("race", f"địch còn thiếu {lim - en} điểm tới mốc, ta kém {en - me} → dồn phá nhà: bco.py role {code} *=siege"))
+        elif lim - me <= 3000 and me - en >= 1500 and len(guards) < 2:
+            free = [k for k in sorted(r["tanks"]) if k not in guards][:2 - len(guards)]
+            if free:
+                out.append(("race", f"ta còn thiếu {lim - me} điểm, dẫn {me - en} → giữ an toàn: bco.py role {code} "
+                                    + " ".join(f"{k}=defend" for k in free)))
+    # 4) an enemy camps in one place the whole window: two hunters from two directions
+    hunters = [k for k, v in role_of.items() if v.startswith("hunt")]
+    span = (r.get("t") or 0) - (r0.get("t") or 0)
+    try:
+        cross_now = (load_json(os.path.join(DATA_DIR, str(code), "control.json")).get("tune") or {}).get("crossfire")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        cross_now = None
+    camper = None
+    if span >= 12:
+        for eid, pos in r["enemies"].items():
+            if all(x["enemies"].get(eid) and abs(x["enemies"][eid][0] - pos[0]) + abs(x["enemies"][eid][1] - pos[1]) <= 1 for x in recs):
+                camper = (eid, pos)
+                break
+    if camper and len(hunters) >= 2 and cross_now != 2:
+        out.append(("camp", f"xe địch {camper[0]} đứng yên ở {tuple(camper[1])} suốt {span:.0f}s → 2 xe săn kẹp chéo: bco.py tune {code} crossfire=2"))
+    elif not camper and cross_now == 2 and span >= 12:
+        out.append(("camp", f"hết xe địch đứng yên → trả kẹp chéo về mặc định: bco.py tune {code} crossfire=1"))
+    # 5) a tank of ours stuck on a moving job
+    for k, p in r["tanks"].items():
+        job = (r["decisions"].get(k) or {}).get("job") or ""
+        moving = any(w in job for w in ("_go", "hunt:", "item:", "watch_go"))
+        if moving and span >= 15 and all(x["tanks"].get(k) and x["tanks"][k][:2] == p[:2] for x in recs):
+            out.append((f"stuck{k}", f"xe {k} đứng yên ở {tuple(p[:2])} {span:.0f}s dù đang '{job.split('|')[-1]}' → bco.py plan {code} {k}:stop"))
+    # cool-down: the same kind of suggestion at most once per 60 s
+    path = os.path.join(DATA_DIR, str(code), "suggest.json")
+    try:
+        seen = load_json(path)
+    except (OSError, json.JSONDecodeError):
+        seen = {}
+    now, lines = time.time(), []
+    for kind, text in out:
+        if now - seen.get(kind, 0) >= 60:
+            seen[kind] = now
+            lines.append(text)
+    if lines:
+        save_json(path, seen)
+    return lines
+
+
 def cmd_watch(a):
     d = os.path.join(DATA_DIR, a.code)
     log_path, state_path = os.path.join(d, "log.jsonl"), os.path.join(d, "state-latest.json")
@@ -537,6 +649,9 @@ def cmd_watch(a):
             print("  ! cảnh báo:", w)
     for x in dict.fromkeys(alerts):
         print("  !", x)
+    if recs and not finished:
+        for line in suggestions(a.code, recs, state if isinstance(state, dict) else {}):
+            print("  GỢI Ý:", line)
     if not finished and not runner_alive(a.code, 8.0):
         args_file = os.path.join(d, "runner.args.json")
         if a.ensure and os.path.exists(args_file):
@@ -568,6 +683,9 @@ def main():
     p.add_argument("--strategy", action="append"); p.add_argument("--param", action="append", default=[])
     p.add_argument("--no-map", action="store_true"); p.set_defaults(fn=cmd_analyze)
     p = sub.add_parser("strategies"); p.set_defaults(fn=cmd_strategies)
+    p = sub.add_parser("role", help="đổi vai xe giữa trận (scripted): 4=defend, *=siege, --reset")
+    p.add_argument("code"); p.add_argument("settings", nargs="*"); p.add_argument("--reset", action="store_true")
+    p.set_defaults(fn=cmd_role)
     p = sub.add_parser("tune", help="xem / đổi các công tắc tính năng (tune.json)"); p.add_argument("code", nargs="?")
     p.add_argument("settings", nargs="*", help="key=value"); p.set_defaults(fn=cmd_tune)
     p = sub.add_parser("plan"); p.add_argument("code"); p.add_argument("steps", nargs="*"); p.add_argument("--json")
