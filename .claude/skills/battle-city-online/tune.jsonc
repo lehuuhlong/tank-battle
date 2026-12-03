@@ -13,6 +13,7 @@
   // Vượt làn theo nhịp nạp đạn: đường đi băng qua làn nòng của xe địch (nó chĩa nòng sẵn dọc làn) → dừng sát làn,
   // chờ tới khi đạn của nó không thể trúng lúc ta băng qua (đạn đã bay qua / hết đạn: 1 viên bay cùng lúc, 2 viên từ ⭐2), rồi qua.
   // giá trị: 1 = bật, 0 = tắt (cross_wait_s = chờ tối đa bao nhiêu giây, mặc định 4)
+  // thử: mốc 100000 điểm: ngang (2,13 vs 1,98); ít khi kích hoạt (chỉ xe địch gần ≤ ~8 ô mới kịp bắn trúng lúc ta băng qua)
   "cross_timing": 1,
 
   // Bắn chặn đạn: bắn ngược theo làn viên đạn đang bay tới (2 viên gặp nhau thì triệt tiêu).
@@ -72,7 +73,7 @@
   // Trinh sát bản đồ (adaptive): ≥ scout_focus điểm hồi sinh địch đi về cùng một hông nhà ta (hông khác xa hơn ≥ scout_margin)
   // → xe giữ nhà dùng guard_left / guard_right thay defend/ambush. Gạch bị bắn vỡ thì trinh sát tính lại (mỗi 20 s).
   // giá trị: 1 = bật, 0 = tắt
-  // thử (cùng scout_attack, focus 0,5, margin 3): 2,38 vs 2,08 · 2,47 vs 2,24; riêng scout_guard: 2,27 vs 2,08
+  // thử: mốc 100000 điểm (đánh qua hết giáp), cùng scout_attack: ngang (1,98 vs 2,10). Mốc 20000 trận hết trước khi hết giáp nên không đo được.
   "scout_guard": 1,
 
   // Ngưỡng "địch dồn một hông" cho scout_guard: tỉ lệ điểm hồi sinh địch cùng chọn một hông.
@@ -86,7 +87,7 @@
   // Trinh sát bản đồ (adaptive): xe vây (siege) đánh đại bàng địch qua hông trinh sát thấy rẻ nhất
   // (siege_left / siege_right / siege_front), chỉ khi hông đó rẻ hơn hẳn các hông khác (≥ scout_margin).
   // giá trị: 1 = bật, 0 = mỗi xe tự chọn chỗ bắn rẻ nhất
-  // thử: 2,30 vs 2,08; cùng scout_guard: 2,38 vs 2,08 · 2,47 vs 2,24 (16 trận mỗi bên, bot Khó)
+  // thử: mốc 100000 điểm, cùng scout_guard: ngang (1,98 vs 2,10). Bật để xe vây dồn về một hông rõ ràng.
   "scout_attack": 1,
 
   // adaptive: xe ở nhà dùng vai ambush (phục kích đường địch hay đi) thay cho defend.

@@ -48,7 +48,7 @@ Dữ liệu từng trận nằm trong `./bco-data/<CODE>/`: match.json, rules.js
    `adaptive` **tự** dùng kết quả này mỗi trận (tính lại mỗi 20 s vì gạch bị bắn vỡ): xe giữ nhà là xe gần chốt nhất (`scout_assign`, bật).
    `scout_guard` (bật): ≥1/2 điểm hồi sinh địch dồn về một hông (hông khác xa hơn ≥3) → xe giữ nhà dùng `guard_left`/`guard_right` thay `defend`/`ambush`.
    `scout_attack` (bật): xe `siege` đánh đại bàng địch qua hông rẻ nhất (`siege_left`/`siege_right`/`siege_front`) khi hông đó rẻ hơn hẳn.
-   Hai công tắc này hiện ra trong tên việc của xe, ví dụ `siege:siege_right|…`, `siege:guard_left|…`. Bot Khó: 2,38-2,47 so với 2,08-2,24.
+   Hai công tắc này hiện ra trong tên việc của xe, ví dụ `siege:siege_right|…`, `siege:guard_left|…`. Với bot Khó đo ngang (không thắng hơn rõ); bật để vai theo bản đồ.
    Ép vai xe giữ nhà: `--param home=left|right|front|ambush|defend` lúc chạy, hoặc giữa trận ghi control.json
    `{"strategy": "adaptive", "params": {"home": "left"}}`.
 5. Chọn cách chạy theo đúng bảng này (không tự chọn khác), và nói cho người dùng biết đã chọn cách nào:
