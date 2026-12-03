@@ -151,6 +151,9 @@ Trước khi từng xe làm việc của vai, runner chia việc **tối ưu cho
 Mọi phát bắn vào xe địch đều **bỏ qua làn mà phía sau mục tiêu là đại bàng ta** (bắn trượt thì đạn bay tiếp vào nhà mình), và
 bắn **ít nhất 2 viên** (đạn hai bên gặp nhau thì triệt tiêu, viên sau mới quyết định).
 1. **Bắn ngay**: xe địch thẳng làn, không gạch, ≤18 ô (`fire_range`), không có khiên (hoặc khiên hồi sinh hết đúng lúc đạn tới) → huỷ việc, bắn.
+   **Hit-and-run** (`hit_run`): cùng lệnh đó nối thêm bước dạt ngang 1–2 ô ra khỏi làn của mục tiêu (địch bắn được mọi hướng
+   không cần quay), tránh làn các xe địch khác; trong lúc lùi runner không gửi kế hoạch mới đè lên (trừ cứu nhà, bắn chặn đạn).
+   `hunt` cũng vậy khi bắn tại chỗ bắn; vòng sau nó ló lại vào chỗ bắn và bắn tiếp. Không có ô để dạt thì đứng bắn như cũ.
 2. **Bắn đón**: xe địch đang chạy cắt ngang một làn của ta, ≤14 ô → bắn vào chỗ nó sẽ tới
    (vận tốc ước lượng từ các nhịp trước; `bullet_cells_per_s`, `reaction_latency_s` trong state-schema.json).
 3. **Né**: bị xe địch nhắm (thẳng làn, không vật chắn, nòng hướng vào ta hoặc ở gần ≤6 ô) hoặc có **đạn đang bay tới**
@@ -228,6 +231,7 @@ khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `
 | `spot_keep` | Điểm thưởng giữ chỗ bắn đại bàng của vòng trước (chống đổi qua đổi lại giữa các chỗ xa nhau); chỗ cũ còn dùng được thì luôn được xét lại |
 | `spot_keep_frac` | Khi xe còn ở nửa sân ta: chỉ đổi chỗ bắn đại bàng nếu chỗ mới rẻ hơn ít nhất tỉ lệ này (mặc định 0,25). Sang nửa sân địch thì đổi tự do. Sửa lỗi log thật: xe rush chạy qua chạy lại 40 s giữa (2,39), (21,32), (30,39) |
 | `crossfire` | Kẹp chéo: xe địch đang bế tắc đấu súng (xem dòng dưới) và có ≥ 2 xe săn → xe thứ hai cùng săn nó nhưng bắn từ hướng khác (địch chỉ quay nòng được một hướng). 1 = mặc định, 2 = kẹp cả xe địch chỉ đứng yên ≥ `camp_s` (3 s) — với bot Khó cách này mất nhiều xe hơn (hạ/bị hạ 1,52 so với 1,92), 0 = tắt |
+| `hit_run` | 1 = bắn xe địch xong dạt ngang 1–2 ô ra khỏi làn của nó ngay trong cùng lệnh (mặc định). Với bot Khó: kế hoạch rush/hunt 2,01 so với 1,55, `adaptive` 2,10 so với 1,87, `hunter` 2,31 so với 1,74. 0 = tắt |
 | `open_lane`, `open_lane_w` | Bắn mở làn: `hunt` được chọn chỗ bắn sau tối đa `open_lane` (3) lớp gạch khi xe địch đứng yên nấp (≥ `camp_s`) hoặc không còn làn sẵn tới xe địch nào; mỗi lớp từ lớp thứ 2 cộng `open_lane_w` (3) vào chi phí. Tới nơi bắn phá dần (`hunt_open`), không bao giờ bắn qua tường quanh nhà ta. 1 = tắt |
 | `watch`, `watch_depth`, `watch_range`, `watch_suppress` | Canh lối ra (mặc định 0 = tắt): không làn nào tới được xe địch đang nấp → tìm các ô nó bước ra được trong `watch_depth` (3) bước, tới chỗ có làn thông (≤ `watch_range` = 14 ô) nhìn dọc lối ra đó, ngắm chờ; xe địch đứng yên sát lối ra → bắn 1 viên dọc lối ra mỗi lần nạp đạn xong (chống ló ra bắn rồi lùi). 1 = chỉ xe địch đứng yên, 2 = mọi xe địch nấp. Với bot Khó không thấy lợi (1,62–1,88 so với 1,59–1,91) nên để tắt; thử bật `{"watch": 1}` khi đối thủ hay nấp rồi ló ra bắn |
 | `block_bullets` | 1 = bắn chặn đạn khi bị kẹt không né được (mặc định). 2 = bắn chặn cả khi còn né được nhưng né không kịp (xe 3 ô/s, đạn ~9 ô/s, trễ lệnh ~0,6 s: né chỉ kịp khi đạn còn ≥ 8 ô) — với `adaptive` tốt hơn (1,91–1,98 so với 1,77–1,79), với kế hoạch rush/hunt tệ hơn (1,58–1,68 so với 1,91–1,94). 0 = tắt |
