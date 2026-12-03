@@ -43,6 +43,12 @@
   // thử: ngang (1,68 vs 1,64)
   "duel_shots": 6,
 
+  // Phá bế tắc ở gần (<8 ô): bắn bấy nhiêu lần mà xe địch vẫn sống → cũng thôi đấu thẳng mặt.
+  // Trận thật: xe đứng bắn một xe cách 7 ô suốt 16 lượt không hạ được, rồi bị hạ.
+  // giá trị: số phát, 0 = tắt
+  // thử: 12: 2,39 · 8: 2,41 · tắt: 2,10 (bị hạ 245 / 243 / 280)
+  "duel_close_shots": 12,
+
   // Đua điểm (adaptive): một bên còn thiếu ≤ N điểm tới mốc → ta sắp thắng: 2 săn + 2 thủ; địch sắp thắng: dồn phá nhà.
   // giá trị: số điểm, 0 = tắt
   // thử: adaptive 2,01 vs 1,83

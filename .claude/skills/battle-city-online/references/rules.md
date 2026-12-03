@@ -254,6 +254,7 @@ tính năng còn nằm trong `tune.jsonc` (ghi chú dạng comment `//`, đọc 
 | `scout_attack` | 1 (bật) = xe `siege` của `adaptive` đánh đại bàng địch qua hông trinh sát thấy rẻ nhất, khi hông đó rẻ hơn các hông khác ≥ `scout_margin`. Đo cùng `scout_guard`: ngang |
 | `race_close` | `adaptive`: một bên còn thiếu ≤ bấy nhiêu điểm để chạm `score_limit` (mặc định 3000) → `race_safe` (ta sắp thắng, dẫn ≥ `lead_margin`: 2 săn + 2 thủ, bớt mất xe) hoặc `race_lost` (địch sắp thắng, ta kém ≥ `lead_margin`: dồn hết vào vây). Với bot Khó: hạ/bị hạ 2,01 so với 1,83. 0 = tắt |
 | `duel_shots`, `duel_window_s`, `duel_avoid_s`, `duel_min_dist` | Chống đấu súng bế tắc: bắn một xe địch từ xa (≥ `duel_min_dist` = 8 ô) dọc một trục `duel_shots` (6) lần trong `duel_window_s` (8) giây mà nó vẫn sống (đạn đối đầu triệt tiêu) → `duel_avoid_s` (10) giây không bắn nó từ xa theo trục đó nữa, xe săn vòng sang trục vuông góc. Địch rời chỗ cũ hoặc lại gần thì bắn lại bình thường. Sửa lỗi log thật: xe săn đứng ở điểm hồi sinh bắn xuống cột dài 22 ô suốt 60 s. `duel_shots` = 0 để tắt |
+| `duel_close_shots` | Như trên cho phát bắn gần (< `duel_min_dist`): `duel_close_shots` (12) lần mà địch vẫn sống → bế tắc. Sửa lỗi log thật: bắn một xe cách 7 ô suốt 16 lượt. Thử: 12: 2,39 · 8: 2,41 · 0 (tắt): 2,10. 0 để tắt |
 
 ## Gợi ý điều chỉnh giữa trận (sửa plan.json hoặc control.json)
 - Địch dồn quân vây nhà ta → `fortress` hoặc `balanced` với `roles=siege,defend,defend,hunt`.
