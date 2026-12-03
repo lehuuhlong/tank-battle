@@ -153,9 +153,12 @@ bắn **ít nhất 2 viên** (đạn hai bên gặp nhau thì triệt tiêu, vi�
 1. **Bắn ngay**: xe địch thẳng làn, không gạch, ≤18 ô (`fire_range`), không có khiên (hoặc khiên hồi sinh hết đúng lúc đạn tới) → huỷ việc, bắn.
 2. **Bắn đón**: xe địch đang chạy cắt ngang một làn của ta, ≤14 ô → bắn vào chỗ nó sẽ tới
    (vận tốc ước lượng từ các nhịp trước; `bullet_cells_per_s`, `reaction_latency_s` trong state-schema.json).
-3. **Né**: bị xe địch nhắm (thẳng làn, không vật chắn, nòng hướng vào ta hoặc ở gần ≤6 ô) mà chưa bắn được
-   (vừa bắn, giãn cách 0,6s) → `stop` rồi dạt ngang ra ô trống gần nhất không nằm trong làn địch nào.
-   Bị kẹp hai bên không né được → bắn trả ngay.
+3. **Né**: bị xe địch nhắm (thẳng làn, không vật chắn, nòng hướng vào ta hoặc ở gần ≤6 ô) hoặc có **đạn đang bay tới**
+   (≤12 ô, không vật chắn, không phải đạn ta) mà chưa bắn được (vừa bắn, giãn cách 0,6s) → `stop` rồi dạt ngang ra ô trống
+   gần nhất không nằm trong làn địch nào.
+4. **Bắn chặn đạn** (`block_bullets`): đạn đang bay tới mà không có ô nào để né → bắn ngược theo làn viên đạn
+   (`fire` nhận `direction`, không cần quay), hai viên gặp nhau thì triệt tiêu. Không bắn nếu sau lưng làn đó là đại bàng ta.
+   Bị kẹp hai bên mà chỉ có xe địch nhắm → bắn trả ngay.
 Đang giáp, vai vây (`siege*`, `rush`) tự chuyển sang `stage`, trừ xe ⭐3.
 Tìm đường né các làn bắn hiện tại của xe địch (`danger_penalty` trong schema, mặc định 8, 0 để tắt) và **không phá tường quanh
 đại bàng ta** bằng `move_fire` (+80 chi phí; chỉ đi qua khi không còn đường khác).
@@ -225,6 +228,7 @@ khác mà không sửa code: đặt biến môi trường `BCO_TUNE`, ví dụ `
 | `spot_keep` | Điểm thưởng giữ chỗ bắn đại bàng của vòng trước (chống đổi qua đổi lại giữa các chỗ xa nhau); chỗ cũ còn dùng được thì luôn được xét lại |
 | `spot_keep_frac` | Khi xe còn ở nửa sân ta: chỉ đổi chỗ bắn đại bàng nếu chỗ mới rẻ hơn ít nhất tỉ lệ này (mặc định 0,25). Sang nửa sân địch thì đổi tự do. Sửa lỗi log thật: xe rush chạy qua chạy lại 40 s giữa (2,39), (21,32), (30,39) |
 | `crossfire` | Kẹp chéo: xe địch đang bế tắc đấu súng (xem dòng dưới) và có ≥ 2 xe săn → xe thứ hai cùng săn nó nhưng bắn từ hướng khác (địch chỉ quay nòng được một hướng). 1 = mặc định, 2 = kẹp cả xe địch chỉ đứng yên ≥ `camp_s` (3 s) — với bot Khó cách này mất nhiều xe hơn (hạ/bị hạ 1,52 so với 1,92), 0 = tắt |
+| `block_bullets` | 1 = bắn chặn đạn khi bị kẹt không né được (mặc định). 2 = bắn chặn cả khi còn né được nhưng né không kịp (xe 3 ô/s, đạn ~9 ô/s, trễ lệnh ~0,6 s: né chỉ kịp khi đạn còn ≥ 8 ô) — với `adaptive` tốt hơn (1,91–1,98 so với 1,77–1,79), với kế hoạch rush/hunt tệ hơn (1,58–1,68 so với 1,91–1,94). 0 = tắt |
 | `race_close` | `adaptive`: một bên còn thiếu ≤ bấy nhiêu điểm để chạm `score_limit` (mặc định 3000) → `race_safe` (ta sắp thắng, dẫn ≥ `lead_margin`: 2 săn + 2 thủ, bớt mất xe) hoặc `race_lost` (địch sắp thắng, ta kém ≥ `lead_margin`: dồn hết vào vây). Với bot Khó: hạ/bị hạ 2,01 so với 1,83. 0 = tắt |
 | `duel_shots`, `duel_window_s`, `duel_avoid_s`, `duel_min_dist` | Chống đấu súng bế tắc: bắn một xe địch từ xa (≥ `duel_min_dist` = 8 ô) dọc một trục `duel_shots` (6) lần trong `duel_window_s` (8) giây mà nó vẫn sống (đạn đối đầu triệt tiêu) → `duel_avoid_s` (10) giây không bắn nó từ xa theo trục đó nữa, xe săn vòng sang trục vuông góc. Địch rời chỗ cũ hoặc lại gần thì bắn lại bình thường. Sửa lỗi log thật: xe săn đứng ở điểm hồi sinh bắn xuống cột dài 22 ô suốt 60 s. `duel_shots` = 0 để tắt |
 

@@ -293,6 +293,17 @@ Kẹp chéo và đua điểm (16 trận mỗi dòng):
 | `adaptive` | không đua điểm | 16/16 | 1,83 |
 | | có đua điểm (`race_close=3000`, mặc định) | 16/16 | 2,01 |
 
+Bắn chặn đạn (16 trận mỗi dòng; mỗi cặp chạy cùng lúc nên so trong cặp):
+
+| Chiến thuật | Không bắn chặn | Chặn khi bị kẹt (`block_bullets=1`, mặc định) | Chặn cả khi né không kịp (`block_bullets=2`) |
+|---|---|---|---|
+| `scripted` (kế hoạch rush/hunt ở trên) | 1,63 | 1,88 | 1,58–1,68 (so với 1,91–1,94 không chặn) |
+| `adaptive` | 1,79 | 1,85 | 1,98 |
+
+Runner giữ một kết nối HTTP cho cả trận (keep-alive): mở kết nối TCP + TLS mới cho mỗi lệnh gọi làm một vòng (lấy state + gửi
+lệnh) dài hơn nhịp 0,5 s của server thật, log thật cho thấy xe chỉ ra quyết định mỗi ~1 s. `log.jsonl` có thêm `loop.period_ms`
+(khoảng cách giữa hai lần ra quyết định, ~500 là bắt kịp mọi nhịp), `loop.state_ms`, `loop.round`. Tắt: `BCO_KEEPALIVE=0`.
+
 Bot Khó ít khi đánh thẳng vào nhà, nên xe phục kích thường đứng không; `ambush` hợp hơn khi đối thủ hay lao vào nhà ta.
 
 Chạy trên server này đã bắt được và sửa các lỗi: tự bắn trúng nhà mình, tự phá tường nhà mình bằng `move_fire`,
