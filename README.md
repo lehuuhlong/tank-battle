@@ -80,6 +80,7 @@ Thêm câu vào cuối prompt; agent đặt công tắc cho riêng trận đó (
 |---|---|
 | "hit and run" / "đứng bắn, không lùi" | `hit_run=1` (đang bật) / `hit_run=0` |
 | "bắn chặn đạn hết" / "chỉ chặn đạn khi bị kẹt" | `block_bullets=2` (đang bật) / `block_bullets=1` |
+| "vượt làn theo nhịp nạp đạn" / "cứ đi thẳng, đừng chờ" | `cross_timing=1` (đang bật) / `cross_timing=0` |
 | "canh lối ra mọi xe nấp" / "đừng canh lối ra" | `watch=2` / `watch=0` |
 | "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` (đang bật) / `open_lane=1` |
 | "2 xe kẹp 1 xe địch" | `crossfire=2` |
@@ -153,6 +154,7 @@ Với mọi chiến thuật, runner luôn tự làm:
 - **Tình huống khó:** tự tránh hàng rào đạn, tự đi vòng khi kẹt đường, phá gạch dưới vật phẩm để nhặt.
 - **Hồi sinh của địch:** nhớ điểm hồi sinh từng xe địch, tránh làn bắn ở đó lúc nó sắp hiện ra, bắn canh đúng lúc khiên hồi sinh hết.
 - **Hit and run, bắn chặn đạn:** bắn xong dạt ngang khỏi làn địch; đạn bay tới mà không né kịp thì bắn ngược để hai viên triệt tiêu.
+- **Vượt làn theo nhịp nạp đạn:** phải băng qua làn xe địch đang chĩa nòng thì dừng sát làn, chờ đạn của nó bay qua / hết đạn rồi mới băng (tên việc `cross_wait`).
 - **Trinh sát bản đồ** (`adaptive`): đoán địch tới nhà ta qua hông nào, ta đánh hông nào rẻ nhất; giao vai giữ nhà cho xe gần chốt nhất. Agent báo dòng `trinh sát:` đầu trận.
 - **Gợi ý giữa trận:** `watch` in `GỢI Ý: … → <lệnh>` khi nhà mất máu, mất nhiều xe, đua điểm, địch đứng nấp, xe kẹt; agent chạy lệnh đó và báo 1 dòng.
 

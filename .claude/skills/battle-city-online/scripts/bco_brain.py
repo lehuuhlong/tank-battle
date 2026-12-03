@@ -9,7 +9,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 
-from bco_core import (DELTA, DIRS, OVERLAY_CHARS, ApiError, Tank, direction_between, build_path, dijkstra, event_tank,
+from bco_core import (BULLET_THROUGH, DELTA, DIRS, OVERLAY_CHARS, ApiError, Tank, direction_between, build_path, dijkstra, event_tank,
                       event_type, find_rejections, overlaps, path_to_steps, trace)
 
 # Tunable numbers (defaults found by benchmarking on the practice server). The feature switches are also
@@ -50,6 +50,10 @@ TUNE = {
     "race_close": 3000,     # adaptive: a side this close to score_limit → race phases (0 = off)
     "armor_hunt": 1,        # adaptive, armor phase: the collect tank hunts when no item is left (instead of
                             #   walking to an eagle firing spot long before the armor ends)
+    "cross_timing": 1,      # cross an enemy's aimed lane only when its bullet(s) cannot hit us on the way across
+                            #   (1 bullet in flight per tank, 2 from ⭐2): wait just before the lane, max cross_wait_s
+    "cross_wait_s": 4.0,
+    "cross_react_s": 0.2,   #   enemy reaction time assumed when it has a free bullet
     "scout_assign": 1,      # adaptive: home roles go to the tanks closest to their posts (else: by tank number)
     "scout_margin": 3,      #   (focus = the other sides of our eagle cost at least this much more to reach)
     "scout_focus": 0.5,     #   (focus = at least this share of enemy spawns head for that flank)
@@ -1249,7 +1253,151 @@ def decide_all(strategy, game, memory):
     for tid, dec in eagle_emergency(game, memory).items():
         dec.job = "cứu nhà|" + dec.job
         decisions[tid] = dec
+    if TUNE["cross_timing"]:
+        cross_timing(game, memory, decisions)
     return decisions
+
+
+def aimed_lanes(game, rng=22):
+    """[(enemy, dir, reach)]: each enemy's barrel lane, `reach` = how many anchor steps stay clear."""
+    s, out = game.tank_size, []
+    for e in game.alive_tanks(False):
+        if is_ghost(e) or not e.dir:
+            continue
+        dx, dy = DELTA[e.dir]
+        reach = 0
+        for k in range(1, rng + 1):
+            if any(c in ("steel", "brick", "wall") for c in game.grid.footprint(e.x + dx * k, e.y + dy * k, s)):
+                break
+            reach = k
+        if reach:
+            out.append((e, e.dir, reach))
+    return out
+
+
+def lane_dist(a, e, d, reach, s):
+    """Anchor steps from enemy e along its lane `d` to anchor a (a's footprint overlaps the lane), else None."""
+    vertical = d in ("up", "down")
+    if abs((a[0] - e.x) if vertical else (a[1] - e.y)) >= s:
+        return None
+    k = {"up": e.y - a[1], "down": a[1] - e.y, "left": e.x - a[0], "right": a[0] - e.x}[d]
+    return k if 1 <= k <= reach else None
+
+
+def bullet_life(game, b):
+    """Cells a bullet still flies before something on the map stops it."""
+    dx, dy = DELTA[b["dir"]]
+    x, y, n = int(round(b["x"])), int(round(b["y"])), 0
+    while n < 45:
+        x, y = x + dx, y + dy
+        if game.grid.at(x, y) not in BULLET_THROUGH:
+            break
+        n += 1
+    return n
+
+
+def crossing_danger(game, memory, e, d, k, t_in, t_out):
+    """Could enemy e's bullet be in the lane cells we occupy between t_in and t_out (seconds from now)?
+    Bullets already flying down its lane (ours to dodge or already past), then the next one it can fire:
+    right away if it has a bullet left, else once one of its bullets dies."""
+    s = game.tank_size
+    bs = float(game.schema.get("bullet_cells_per_s", 8.0))
+    vertical = d in ("up", "down")
+    dx, dy = DELTA[d]
+    # our footprint along the lane axis, measured as distance from the enemy's muzzle
+    near, far = k - 1, k + s - 2
+    flying, die = 0, []
+    for b in game.bullets:
+        if b.get("mine") or b.get("dir") != d:
+            continue
+        across = (b["x"] - e.x) if vertical else (b["y"] - e.y)
+        along = ((b["y"] - e.y) * dy) if vertical else ((b["x"] - e.x) * dx)
+        if not (-0.6 <= across <= s - 0.4) or along < 0:
+            continue
+        flying += 1
+        pos = along - (s - 1)                  # distance travelled from the muzzle
+        life = bullet_life(game, b) / bs
+        die.append(life)
+        if pos <= far:                         # not past us yet: when is it inside our footprint?
+            a0, a1 = max(0.0, (near - pos) / bs), (far + 1 - pos) / bs
+            if a0 < life + 0.05 and a0 <= t_out + 0.1 and a1 >= t_in - 0.1:
+                return True
+    limit = 2 if (e.stars or 0) >= 2 else 1
+    react = TUNE["cross_react_s"]
+    refire = t_in + react if flying < limit else max(t_in, min(die) + 0.15)
+    return refire + max(0, near) / bs <= t_out + 0.1
+
+
+def cross_timing(game, memory, decisions):
+    """Vượt làn theo nhịp nạp đạn: a plan that walks across an enemy's aimed lane is cut short just
+    before the lane until the enemy cannot hit the crossing (its bullet(s) are spent or past us)."""
+    lanes = aimed_lanes(game)
+    waits = memory.setdefault("cross_wait", {})
+    if not lanes:
+        waits.clear()
+        return
+    s = game.tank_size
+    v = float(game.schema.get("tank_cells_per_s", 3.0))
+    eff = memory.get("effect_in", 0.5)
+    for tid, dec in list(decisions.items()):
+        tank = game.tank(tid)
+        if dec is None or tank is None or dec.urgent or dec.job.startswith("cứu nhà|") \
+                or not dec.steps or dec.steps[0].get("do") not in ("move", "move_fire"):
+            waits.pop(tid, None)
+            continue
+        here = [(e, d, r) for e, d, r in lanes if lane_dist(tank.pos, e, d, r, s)]
+        path, pos = [], tank.pos                # anchors the plan walks through (move steps only)
+        for st in dec.steps:
+            if st.get("do") not in ("move", "move_fire"):
+                break
+            ddx, ddy = DELTA[st["direction"]]
+            for _ in range(st.get("cells", 1)):
+                pos = (pos[0] + ddx, pos[1] + ddy)
+                path.append(pos)
+        hit = None
+        for i, a in enumerate(path):
+            for e, d, r in lanes:
+                if any(e is h[0] for h in here):
+                    continue                    # already standing in that lane: dodging is the reflex's job
+                k = lane_dist(a, e, d, r, s)
+                if k:
+                    m = 1
+                    while i + m < len(path) and lane_dist(path[i + m], e, d, r, s):
+                        m += 1
+                    hit = (i, m, e, d, k)
+                    break
+            if hit:
+                break
+        if not hit:
+            waits.pop(tid, None)
+            continue
+        i, m, e, d, k = hit
+        if i + m == len(path) and m > 2:
+            waits.pop(tid, None)                # walking INTO the lane to stay (a firing spot): not a crossing
+            continue
+        t_in, t_out = eff + i / v, eff + (i + m) / v
+        w = waits.get(tid)
+        if w and w[0] != e.id:
+            w = None
+        if not crossing_danger(game, memory, e, d, k, t_in, t_out) or (w and game.now - w[1] > TUNE["cross_wait_s"]):
+            if not (w and game.now - w[1] > TUNE["cross_wait_s"]):
+                waits.pop(tid, None)
+            continue
+        waits[tid] = w or (e.id, game.now)
+        stop_at = path[i - 1] if i > 0 else tank.pos
+        role = dec.job.split("|")[0]
+        job = f"{role}|cross_wait:{e.id}@{stop_at[0]},{stop_at[1]}"
+        if i == 0:
+            decisions[tid] = Decision(job=job, steps=[], note=f"chờ địch {e.id} hết đạn rồi vượt làn")
+            continue
+        cut, left = [], i
+        for st in dec.steps:
+            if left <= 0:
+                break
+            n = min(st.get("cells", 1), left)
+            cut.append({**st, "cells": n})
+            left -= n
+        decisions[tid] = Decision(job=job, steps=cut, note=f"tới sát làn của địch {e.id}, chờ nó hết đạn rồi vượt")
 
 
 def assign_min_cost(agents, tasks, cost, cap=1, unassigned=1000.0):

@@ -83,6 +83,7 @@ Chỉ sửa `tune.jsonc` khi người dùng muốn đổi mặc định cho mọ
 |---|---|
 | "bắn xong chạy", "hit and run" / "đứng bắn, không lùi" | `hit_run=1` / `hit_run=0` |
 | "bắn chặn đạn hết", "chặn đạn kể cả lúc né được" | `block_bullets=2` |
+| "vượt làn theo nhịp nạp đạn" / "cứ đi thẳng, đừng chờ" | `cross_timing=1` / `cross_timing=0` |
 | "canh lối ra mọi xe nấp" / "đừng canh lối ra" | `watch=2` / `watch=0` |
 | "phá gạch mở đường bắn" / "đừng phá gạch" | `open_lane=3` / `open_lane=1` |
 | "2 xe kẹp 1 xe địch", "kẹp chéo" | `crossfire=2` |

@@ -162,6 +162,11 @@ bắn **ít nhất 2 viên** (đạn hai bên gặp nhau thì triệt tiêu, vi�
 4. **Bắn chặn đạn** (`block_bullets`): đạn đang bay tới mà không có ô nào để né → bắn ngược theo làn viên đạn
    (`fire` nhận `direction`, không cần quay), hai viên gặp nhau thì triệt tiêu. Không bắn nếu sau lưng làn đó là đại bàng ta.
    Bị kẹp hai bên mà chỉ có xe địch nhắm → bắn trả ngay.
+5. **Vượt làn theo nhịp nạp đạn** (`cross_timing`): kế hoạch đi băng qua làn nòng của một xe địch (xe địch chĩa nòng dọc làn,
+   không vật chắn) → tính lúc xe ta nằm trong làn (trễ lệnh + số ô / 3 ô/s) và lúc đạn địch tới: đạn đang bay dọc làn, rồi viên
+   kế tiếp nó bắn được (còn đạn: sau ~0,2 s phản xạ; hết đạn — mỗi xe 1 viên bay cùng lúc, 2 viên từ ⭐2 — : khi viên cũ chạm tường).
+   Trúng → cắt kế hoạch, dừng ngay trước làn (`cross_wait:<xe địch>@x,y`), chờ tới khi qua được; chờ quá `cross_wait_s` (4 s) thì đi.
+   Đi vào làn để đứng bắn (chỗ bắn nằm trong làn) không tính là vượt.
 Đang giáp, vai vây (`siege*`, `rush`) tự chuyển sang `stage`, trừ xe ⭐3.
 Tìm đường né các làn bắn hiện tại của xe địch (`danger_penalty` trong schema, mặc định 8, 0 để tắt) và **không phá tường quanh
 đại bàng ta** bằng `move_fire` (+80 chi phí; chỉ đi qua khi không còn đường khác).
@@ -243,6 +248,7 @@ tính năng còn nằm trong `tune.jsonc` (ghi chú dạng comment `//`, đọc 
 | `open_lane`, `open_lane_w` | Bắn mở làn: `hunt` được chọn chỗ bắn sau tối đa `open_lane` (3) lớp gạch khi xe địch đứng yên nấp (≥ `camp_s`) hoặc không còn làn sẵn tới xe địch nào; mỗi lớp từ lớp thứ 2 cộng `open_lane_w` (3) vào chi phí. Tới nơi bắn phá dần (`hunt_open`), không bao giờ bắn qua tường quanh nhà ta. 1 = tắt |
 | `watch`, `watch_depth`, `watch_range`, `watch_suppress` | Canh lối ra (mặc định 0 = tắt): không làn nào tới được xe địch đang nấp → tìm các ô nó bước ra được trong `watch_depth` (3) bước, tới chỗ có làn thông (≤ `watch_range` = 14 ô) nhìn dọc lối ra đó, ngắm chờ; xe địch đứng yên sát lối ra → bắn 1 viên dọc lối ra mỗi lần nạp đạn xong (chống ló ra bắn rồi lùi). 1 = chỉ xe địch đứng yên, 2 = mọi xe địch nấp. Với bot Khó không thấy lợi (1,62–1,88 so với 1,59–1,91) nên để tắt; thử bật `{"watch": 1}` khi đối thủ hay nấp rồi ló ra bắn |
 | `block_bullets` | 1 = bắn chặn đạn khi bị kẹt không né được (mặc định). 2 = bắn chặn cả khi còn né được nhưng né không kịp (xe 3 ô/s, đạn ~9 ô/s, trễ lệnh ~0,6 s: né chỉ kịp khi đạn còn ≥ 8 ô) — với `adaptive` tốt hơn (1,91–1,98 so với 1,77–1,79), với kế hoạch rush/hunt tệ hơn (1,58–1,68 so với 1,91–1,94). 0 = tắt |
+| `cross_timing`, `cross_wait_s`, `cross_react_s` | 1 = vượt làn theo nhịp nạp đạn (xem phản xạ 5); chờ tối đa `cross_wait_s` (4 s); giả định địch còn đạn phản xạ sau `cross_react_s` (0,2 s). 0 = tắt |
 | `scout_assign` | 1 = `adaptive` giao vai giữ nhà cho xe gần chốt nhất theo đường đi (mặc định); 0 = theo số xe (xe 4). Mốc 100000 điểm: 1,89 so với 1,82 (ngang) |
 | `scout_guard`, `scout_focus`, `scout_margin` | 1 (bật) = trinh sát thấy ≥ `scout_focus` (0,5) điểm hồi sinh địch dồn về một hông nhà ta (hông khác đắt hơn ≥ `scout_margin` = 3) → xe giữ nhà `guard_left`/`guard_right` thay `defend`/`ambush`. Riêng: 2,27 so với 2,08; cùng `scout_attack`: 2,38 so với 2,08 và 2,47 so với 2,24. (Bản cũ ≥3/4, margin 6: 1,53 so với 1,60) |
 | `scout_attack` | 1 (bật) = xe `siege` của `adaptive` đánh đại bàng địch qua hông trinh sát thấy rẻ nhất, khi hông đó rẻ hơn các hông khác ≥ `scout_margin`. 2,30 so với 2,08 |

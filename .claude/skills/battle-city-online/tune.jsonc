@@ -10,6 +10,11 @@
   // thử: rush/hunt 2,01 vs 1,55 · adaptive 2,10 vs 1,87 · hunter 2,31 vs 1,74
   "hit_run": 1,
 
+  // Vượt làn theo nhịp nạp đạn: đường đi băng qua làn nòng của xe địch (nó chĩa nòng sẵn dọc làn) → dừng sát làn,
+  // chờ tới khi đạn của nó không thể trúng lúc ta băng qua (đạn đã bay qua / hết đạn: 1 viên bay cùng lúc, 2 viên từ ⭐2), rồi qua.
+  // giá trị: 1 = bật, 0 = tắt (cross_wait_s = chờ tối đa bao nhiêu giây, mặc định 4)
+  "cross_timing": 1,
+
   // Bắn chặn đạn: bắn ngược theo làn viên đạn đang bay tới (2 viên gặp nhau thì triệt tiêu).
   // giá trị: 1 = khi bị kẹt không né được, 2 = cả khi né không kịp, 0 = tắt
   // thử: 1: rush/hunt 1,88 vs 1,63 · 2: adaptive 1,98 vs 1,79 nhưng rush/hunt 1,58-1,68 vs 1,91-1,94
