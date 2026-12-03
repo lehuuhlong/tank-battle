@@ -95,7 +95,9 @@ Ngoài vai, runner luôn ưu tiên **cứu nhà**: xe địch nào có đường
 Mọi vai đều tự bắn xe địch khi thẳng hàng. Khi còn giáp, các vai vây tự chuyển sang `stage`, trừ xe ⭐3.
 
 Điều kiện trong `when`:
-- chung: `armor`, `my_base_hp_lte/gte`, `enemy_base_hp_lte/gte`, `time_left_lte/gte` (**giây đồng hồ game**), `lead_gte/lte`, `invaders_gte`, `my_base_hit`, `enemy_alive_lte`;
+- chung: `armor`, `my_base_hp_lte/gte`, `enemy_base_hp_lte/gte`, `time_left_lte/gte` (**giây đồng hồ game**), `lead_gte/lte`, `invaders_gte`, `my_base_hit`, `enemy_alive_lte`,
+  `my_score_gte/lte`, `enemy_score_gte/lte`, `my_need_lte` / `enemy_need_lte` (số điểm ta / địch còn thiếu để chạm `score_limit`,
+  ví dụ `{"when": {"enemy_need_lte": 3000, "lead_lte": -1500}, "roles": {"*": "siege"}}` = địch sắp thắng điểm → dồn phá nhà);
 - theo từng xe: `tank_lives_lte/gte`, `tank_stars_gte`.
 
 Các luật được xét theo thứ tự, luật sau ghi đè luật trước. Ý nào của người dùng không diễn đạt được bằng vai/điều kiện thì chọn vai gần nhất và nói rõ trong một dòng.

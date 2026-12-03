@@ -1477,7 +1477,8 @@ class Adaptive(Strategy):
     name = "adaptive"
     summary = ("Đổi vai theo tình huống (chiến thuật mặc định): đang giáp → nhặt đồ + chiếm vị trí bắn + săn; "
                "hết giáp → vây đại bàng có xếp lượt; căn cứ ta yếu/địch tràn sang → thêm thủ; "
-               "đại bàng địch sắp vỡ hoặc đang thua gần hết giờ → dồn hết vào vây; dẫn điểm gần hết giờ → co về thủ.")
+               "đại bàng địch sắp vỡ hoặc đang thua gần hết giờ → dồn hết vào vây; dẫn điểm gần hết giờ → co về thủ; "
+               "đua điểm: ta sắp chạm mốc điểm → săn + thủ (bớt mất xe), địch sắp chạm mốc → dồn hết vào vây.")
     params_help = {"lead_margin": "dẫn bao nhiêu điểm thì co về thủ khi gần hết giờ (mặc định 1500)",
                    "endgame_s": "giây game còn lại coi là cuối trận (mặc định 90)",
                    "ambush_home": "true = xe ở nhà dùng vai ambush (phục kích đường địch) thay cho defend",

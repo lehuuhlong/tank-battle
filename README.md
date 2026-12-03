@@ -281,7 +281,17 @@ Cùng 4 bản đồ, mỗi bản đồ 4 trận (16 trận, nhiễu nhỏ hơn):
 |---|---|---|
 | Có `replan_s` | 14/16 | 1,63 |
 | + giữ chỗ bắn khi còn ở nửa sân ta (`spot_keep_frac`) | 15/16 | 1,64 |
-| + chống đấu súng bế tắc từ xa (`duel_shots`, mặc định hiện nay) | 15/16 | 1,68 |
+| + chống đấu súng bế tắc từ xa (`duel_shots`) | 15/16 | 1,68 |
+
+Kẹp chéo và đua điểm (16 trận mỗi dòng):
+
+| Chiến thuật | Phiên bản | Thắng | Hạ / bị hạ |
+|---|---|---|---|
+| `scripted` (1 rush+collect, 2 rush, 3 hunt+collect, 4 hunt) | không kẹp chéo | 16/16 | 1,87 |
+| | kẹp chéo xe địch bế tắc (`crossfire=1`, mặc định) | 16/16 | 1,83 |
+| | kẹp chéo cả xe địch chỉ đứng yên (`crossfire=2`) | 16/16 | 1,52 |
+| `adaptive` | không đua điểm | 16/16 | 1,83 |
+| | có đua điểm (`race_close=3000`, mặc định) | 16/16 | 2,01 |
 
 Bot Khó ít khi đánh thẳng vào nhà, nên xe phục kích thường đứng không; `ambush` hợp hơn khi đối thủ hay lao vào nhà ta.
 
